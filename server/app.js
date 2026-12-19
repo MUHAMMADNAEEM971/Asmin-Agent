@@ -32,6 +32,19 @@ export function createApp({
   app.use(express.json({ limit: '100kb' }));
 
   // ---------- helpers ----------
+  // Same-origin check by host name and port. The scheme is not compared, because
+  // behind an HTTPS proxy (Hostinger, Render, nginx) the app itself sees plain http.
+  function sameOrigin(origin, req) {
+    let host;
+    try { host = new URL(origin).host.toLowerCase(); } catch { return false; }
+    const allowed = [req.get('host')];
+    if (app.get('trust proxy')) allowed.push(req.get('x-forwarded-host'));
+    if (process.env.APP_ORIGIN) {
+      try { allowed.push(new URL(process.env.APP_ORIGIN).host); } catch { /* ignore bad value */ }
+    }
+    return allowed.some((a) => a && a.split(',')[0].trim().toLowerCase() === host);
+  }
+
   const now = () => Date.now();
   const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active };
 
@@ -80,7 +93,7 @@ export function createApp({
       // JSON-only bodies block classic cross-site form posts.
       if (!req.is('application/json')) return res.status(415).json({ error: 'Requests must be JSON.' });
       const origin = req.get('origin');
-      if (origin && origin !== `${req.protocol}://${req.get('host')}`) {
+      if (origin && !sameOrigin(origin, req)) {
         return res.status(403).json({ error: 'Cross-origin request blocked.' });
       }
       // Sign-in/setup start a new session, so they need no token from an old one

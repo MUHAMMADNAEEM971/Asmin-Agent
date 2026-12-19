@@ -91,8 +91,11 @@ npm run test:e2e
 - [ ] From the PRD, not built yet: SSO (SAML/OIDC), SCIM, two-factor login (TOTP/passkeys), email/Slack notifications, file attachments, approvals and SLA timers, automation rules, custom fields, an IP allowlist, an audit log export and retention screen.
 - [ ] Offline editing with a sync queue (today drafts are kept locally and saving needs the network).
 - [ ] Add WebKit/Firefox projects when the browsers are available (`npx playwright install webkit firefox`).
-- [ ] Deployment: a Dockerfile, HTTPS behind a reverse proxy (set COOKIE_SECURE=1 and TRUST_PROXY=1), and database backups.
+- [x] Hosting target chosen: **Hostinger Web App from GitHub**. Guide: `docs/DEPLOY-HOSTINGER.md`. The same-origin check compares host only (not scheme), so it works behind an HTTPS proxy. `PORT` may be a number or a socket path.
+- [ ] Confirm on Hostinger that the SQLite file at `DB_PATH` survives a redeploy (not yet verified).
+- [ ] Optional: a Dockerfile for other hosts.
 
 ## 8. Branches
 - `claude/admin-task-manager-prd`: all current work (PRD + app + tests + docs).
 - `claude/ecstatic-wright-fkovf1`: older branch with only the PRD commit.
+- A new repository for Hostinger deployment was offered to the user; once created, push this branch to its `main`.

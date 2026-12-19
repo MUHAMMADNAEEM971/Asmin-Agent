@@ -120,6 +120,21 @@ test.describe('Web security', () => {
     expect(cross.status()).toBe(403);
   });
 
+  test('behind an HTTPS proxy: same host over https is allowed, a look-alike host is not', async ({ page, baseURL }) => {
+    apiOnly();
+    const { csrf } = await (await page.request.get('/api/auth/me')).json();
+    const host = new URL(baseURL).host;
+    const json = { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' };
+    // Positive: the browser says https://, the app behind the proxy sees http://. Same host must pass.
+    const ok = await page.request.post('/api/tasks', { headers: { ...json, Origin: `https://${host}` }, data: { title: `proxy-ok ${uid()}` } });
+    expect(ok.status()).toBe(201);
+    // Negative: a host that only starts or ends like ours, or a malformed Origin, is still blocked.
+    for (const bad of [`https://${host}.evil.example`, `https://evil-${host}`, 'not a url']) {
+      const r = await page.request.post('/api/tasks', { headers: { ...json, Origin: bad }, data: { title: 'x' } });
+      expect(r.status(), bad).toBe(403);
+    }
+  });
+
   test('security headers and cookie flags are set', async ({ page }) => {
     apiOnly();
     const res = await page.request.get('/');

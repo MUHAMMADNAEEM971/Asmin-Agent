@@ -1,16 +1,18 @@
 import { createApp } from './app.js';
 
-const port = Number(process.env.PORT) || 3000;
-const host = process.env.HOST || '127.0.0.1';
+// PORT can be a number or, on some hosts (Passenger/LiteSpeed), a socket path.
+const rawPort = process.env.PORT;
+const port = !rawPort ? 3000 : /^\d+$/.test(rawPort) ? Number(rawPort) : rawPort;
+// Locally we listen on 127.0.0.1 only. When a host gives us PORT, its proxy must reach us.
+const host = process.env.HOST || (rawPort ? '0.0.0.0' : '127.0.0.1');
 const { app, db } = createApp({
   dbPath: process.env.DB_PATH || undefined,
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
   secureCookies: process.env.COOKIE_SECURE === '1',
 });
 
-const server = app.listen(port, host, () => {
-  console.log(`Asmin running at http://${host}:${port}`);
-});
+const onListen = () => console.log(`Asmin running on ${typeof port === 'number' ? `http://${host}:${port}` : port}`);
+const server = typeof port === 'number' ? app.listen(port, host, onListen) : app.listen(port, onListen);
 
 // Graceful shutdown: finish requests, then checkpoint and close the database.
 function shutdown(signal) {

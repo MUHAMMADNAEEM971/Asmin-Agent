@@ -1,0 +1,62 @@
+# Deploy Asmin on Hostinger (Web App, from GitHub)
+
+Asmin is an **Express (Node.js)** app, not Next.js. Hostinger's Web App hosting also runs Express, and detects it automatically, so no rewrite is needed.
+
+You need a Hostinger plan that includes Node.js Web Apps (for example Business Web Hosting or a Cloud plan).
+
+## 1. Import the repository
+
+1. In hPanel go to **Websites → Add website → Web App** (Hostinger may label it "Node.js app").
+2. Choose **Import Git repository**, connect your GitHub account and pick this repository and the `main` branch.
+3. Hostinger redeploys automatically every time you push to that branch.
+
+## 2. Build settings
+
+| Setting | Value |
+|---|---|
+| Framework | Express (or "Other" if it is not detected) |
+| Node.js version | **22.x** (24.x also works). Asmin needs Node 22.13 or newer, because it uses the SQLite built into Node. |
+| Root directory | `/` (leave empty) |
+| Install / build command | `npm install` (there is no build step) |
+| Entry file | `server/index.js` |
+| Start command (if asked) | `npm start` |
+
+## 3. Environment variables
+
+Add these in the app's **Environment variables** section:
+
+| Name | Value | Why |
+|---|---|---|
+| `TRUST_PROXY` | `1` | Hostinger serves HTTPS through a proxy. This lets Asmin see the real visitor IP (for sign-in lockout and the audit log) and that the visit is HTTPS. |
+| `COOKIE_SECURE` | `1` | Sign-in cookie is sent over HTTPS only. |
+| `DB_PATH` | a path **outside** the deployed folder, e.g. `/home/<your-user>/asmin-data/asmin.db` | Keeps your data when Hostinger redeploys the code. |
+
+Do **not** set `PORT` or `HOST` yourself: Hostinger provides `PORT`, and when it does, Asmin listens on all interfaces. (Asmin also accepts a socket path in `PORT`, which some hosts use.)
+
+## 4. First visit
+
+Open your site's address straight away and create the **owner (admin)** account. Until you do, anyone who opens the site first could claim it.
+
+## 5. Check that your data survives a redeploy
+
+This hasn't been tested on Hostinger yet, so check it once:
+
+1. Create a test task.
+2. In hPanel, click **Redeploy** (or push any small change to `main`).
+3. Sign in again. The task must still be there.
+
+If it is gone, `DB_PATH` points inside the deployed folder. Change it to a folder in your home directory, as shown above.
+
+## 6. Backups
+
+- Download the `.db` file from the `DB_PATH` folder with the File Manager, on a schedule.
+- Or use **Settings → Download backup** in Asmin (JSON, tasks only).
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Build fails with `No such built-in module: node:sqlite` | Node version is too old. Select 22.x or 24.x. |
+| "Cross-origin request blocked" when saving | Set `TRUST_PROXY=1`. If you use a custom domain and it still fails, also set `APP_ORIGIN=https://your-domain.com`. |
+| You are signed out after every click | `COOKIE_SECURE=1` on a site opened over plain `http://`. Open it with `https://`. |
+| Data lost after a deploy | See step 5. |
