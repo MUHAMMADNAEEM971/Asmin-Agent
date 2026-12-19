@@ -98,4 +98,4 @@ npm run test:e2e
 ## 8. Branches
 - `claude/admin-task-manager-prd`: all current work (PRD + app + tests + docs).
 - `claude/ecstatic-wright-fkovf1`: older branch with only the PRD commit.
-- A new repository for Hostinger deployment was offered to the user; once created, push this branch to its `main`.
+- Deploy repo for Hostinger: `MUHAMMADNAEEM971/admin-app` (private), branch `main` = this branch. Push updates to both: `git push origin claude/admin-task-manager-prd` and `git push hostinger claude/admin-task-manager-prd:main`.
