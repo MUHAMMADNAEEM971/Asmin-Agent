@@ -1,6 +1,6 @@
 // Scenario group: sign-in, sign-out, lockout, sessions (positive + negative).
 import { test, expect } from '@playwright/test';
-import { AUTH, ADMIN, apiFor, createUser, login, uid } from './helpers.js';
+import { AUTH, ADMIN, ANON, apiFor, createUser, login, uid } from './helpers.js';
 
 test.describe('Sign in (positive)', () => {
   test('valid user signs in and lands on Home with their name', async ({ browser }) => {
@@ -149,5 +149,26 @@ test.describe('Sessions', () => {
     test.skip(test.info().project.name !== 'Desktop 1440', 'API-level check');
     const r = await request.post('/api/setup', { data: { name: 'Evil', email: `evil.${uid()}@x.io`, password: 'EvilPass12345' } });
     expect(r.status()).toBe(409);
+  });
+});
+
+test.describe('Sign-in page layout in dark mode', () => {
+  test.use({ ...ANON, colorScheme: 'dark' });
+
+  test('the brand panel stays deep indigo, so its white text is readable', async ({ page }) => {
+    test.skip(page.viewportSize().width <= 900, 'The brand panel is hidden on small screens');
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const bg = await page.locator('.auth-side').evaluate((el) => getComputedStyle(el).backgroundImage);
+    expect(bg).toContain('rgb(67, 56, 202)');
+    // NEGATIVE: the lighter dark-theme indigo (#8b93ff) must not be used behind white text.
+    expect(bg).not.toContain('rgb(139, 147, 255)');
+  });
+
+  test('the heading and the line under it do not overlap', async ({ page }) => {
+    await page.goto('/');
+    const title = await page.locator('.auth-card h1').boundingBox();
+    const sub = await page.locator('.auth-card .sub').boundingBox();
+    expect(sub.y).toBeGreaterThanOrEqual(title.y + title.height);
   });
 });

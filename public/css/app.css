@@ -370,7 +370,8 @@ table.table { width: 100%; border-collapse: collapse; }
 /* ---------- auth ---------- */
 .auth-wrap { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 1fr 1fr; }
 .auth-side {
-  background: linear-gradient(150deg, var(--brand) 0%, var(--brand-strong) 65%, #2a2580 100%);
+  /* Fixed brand indigo in both themes: the dark theme's lighter --brand would make white text unreadable. */
+  background: linear-gradient(150deg, #4338ca 0%, #3730a3 65%, #2a2580 100%);
   color: #fff; padding: 48px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden;
 }
 .auth-side::after { content: ""; position: absolute; width: 360px; height: 360px; border-radius: 50%; right: -150px; top: -150px; background: var(--accent); opacity: .95; }
@@ -380,7 +381,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .auth-side .brand { color: #fff; padding: 0; position: relative; z-index: 1; }
 .auth-main { display: grid; place-items: center; padding: 32px 20px; }
 .auth-card { width: min(420px, 100%); display: grid; gap: 16px; }
-.auth-card .sub { color: var(--text-2); margin-top: -8px; }
+.auth-card .sub { color: var(--text-2); margin: 6px 0 0; }
 .caps-warning { color: var(--accent-text); font-size: .82rem; font-weight: 600; }
 .pw-meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .pw-meter span { display: block; height: 100%; transition: width .2s, background .2s; }
