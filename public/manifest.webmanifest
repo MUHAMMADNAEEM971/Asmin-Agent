@@ -1,0 +1,9 @@
+{
+  "name": "Asmin Admin Tasks",
+  "short_name": "Asmin",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#4338ca",
+  "icons": [{ "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "asmin-admin-tasks",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Asmin - secure admin task management web app",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "test:unit": "node --disable-warning=ExperimentalWarning --test tests/unit/*.test.js",
+    "test:e2e": "playwright test --trace off",
+    "test": "npm run test:unit && npm run test:e2e"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.1",
+    "@playwright/test": "1.63.0"
+  }
+}

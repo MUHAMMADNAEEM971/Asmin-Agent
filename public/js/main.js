@@ -1,0 +1,163 @@
+// Boot + hash router.
+import { h, icon } from './dom.js';
+import { get, post, setCsrf } from './api.js';
+import { state, setUsers, on, isAdmin } from './state.js';
+import { toast, toastError } from './ui.js';
+import { buildShell, NAV } from './shell.js';
+import { openEditor, closeEditor, editorIsDirty, editorIsOpen } from './editor.js';
+import { renderLogin, renderSetup } from './views/auth.js';
+import home from './views/home.js';
+import tasks from './views/tasks.js';
+import board from './views/board.js';
+import calendar from './views/calendar.js';
+import templates from './views/templates.js';
+import trash from './views/trash.js';
+import audit from './views/audit.js';
+import users from './views/users.js';
+import settings from './views/settings.js';
+
+const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings };
+const ADMIN_ONLY = new Set(NAV.filter((n) => n.admin).map((n) => n.path));
+const root = document.getElementById('app');
+
+let shell = null;
+let currentPath = null;
+let viewCleanups = [];
+let pendingDefaults = {};
+let lastHash = '';
+let ignoreHash = false;
+
+function parseHash() {
+  const raw = location.hash.replace(/^#/, '') || '/home';
+  const [path, qs = ''] = raw.split('?');
+  return { path: ROUTES[path] ? path : '/home', query: Object.fromEntries(new URLSearchParams(qs)) };
+}
+
+export function navigate(path, query = {}, { replace = false } = {}) {
+  const qs = new URLSearchParams(query).toString();
+  const hash = `#${path}${qs ? `?${qs}` : ''}`;
+  if (replace) { history.replaceState(null, '', hash); route(); }
+  else if (location.hash === hash) route();
+  else location.hash = hash;
+}
+
+const ctx = {
+  navigate: (path) => navigate(path),
+  openTask: (id) => navigate(currentPath, { task: id }),
+  newTask: (defaults = {}) => { pendingDefaults = defaults; navigate(currentPath, { task: 'new' }); },
+  onTasksChanged: (fn) => { viewCleanups.push(on('tasks-changed', () => fn().catch(() => {}))); },
+};
+
+async function renderView(path) {
+  viewCleanups.forEach((f) => f());
+  viewCleanups = [];
+  currentPath = path;
+  const view = ROUTES[path];
+  shell.setActive(path, view.title);
+  document.title = `${view.title} · Asmin`;
+  const el = h('div', { 'data-view': path.slice(1) });
+  shell.content.replaceChildren(el);
+  window.scrollTo(0, 0);
+  if (ADMIN_ONLY.has(path) && !isAdmin()) {
+    el.append(h('div', { class: 'card empty' }, h('div', { class: 'art' }, icon('lock')), h('h3', {}, 'Admins only'),
+      h('p', {}, 'You do not have permission to view this page.'), h('a', { class: 'btn btn-primary', href: '#/home' }, 'Go home')));
+    return;
+  }
+  try {
+    await view.render(el, ctx);
+  } catch (err) {
+    if (err.status === 401) return;
+    el.replaceChildren(h('div', { class: 'card empty', role: 'alert' }, h('div', { class: 'art' }, icon('alert')),
+      h('h3', {}, "Couldn't load this page"), h('p', {}, err.message),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => renderView(path) }, 'Try again')));
+  }
+}
+
+async function route() {
+  if (!shell) return;
+  if (ignoreHash) { ignoreHash = false; return; }
+  const { path, query } = parseHash();
+  if (!query.task && editorIsOpen()) {
+    const ok = await closeEditor();
+    if (!ok) { ignoreHash = true; location.hash = lastHash; return; }
+  }
+  if (path !== currentPath) {
+    if (query.task && editorIsDirty()) { ignoreHash = true; location.hash = lastHash; return; }
+    await renderView(path);
+  }
+  if (query.task) {
+    const defaults = pendingDefaults;
+    pendingDefaults = {};
+    openEditor(query.task, {
+      defaults,
+      onNavigate: (id, opts = {}) => navigate(currentPath, id ? { task: id } : {}, opts),
+    });
+  }
+  lastHash = location.hash;
+}
+
+async function startApp({ user, csrf }) {
+  setCsrf(csrf);
+  state.me = user;
+  setUsers(await get('/users'));
+  shell?.destroy();
+  shell = buildShell({ navigate, newTask: ctx.newTask, openTask: ctx.openTask });
+  root.replaceChildren(shell.root);
+  currentPath = null;
+  await route();
+}
+
+function showLogin() {
+  closeEditor({ force: true }); // keeps the local draft; it is offered again after sign-in
+  shell?.destroy();
+  shell = null;
+  currentPath = null;
+  document.querySelectorAll('.drawer, .overlay, .modal, .sheet').forEach((e) => e.remove());
+  document.body.style.overflow = '';
+  document.title = 'Sign in · Asmin';
+  renderLogin(root, { onSuccess: (res) => startApp(res).catch(toastError) });
+}
+
+on('session-expired', () => {
+  if (!shell) return;
+  toast('Your session has ended. Please sign in again. Unsaved task edits are kept on this device.', { type: 'error', duration: 9000 });
+  showLogin();
+});
+
+on('sign-out', async () => {
+  if (editorIsDirty()) { const ok = await closeEditor(); if (!ok) return; }
+  try { await post('/auth/logout'); } catch { /* sign out locally anyway */ }
+  setCsrf(null);
+  state.me = null;
+  showLogin();
+  toast('You have been signed out.');
+});
+
+window.addEventListener('hashchange', () => { route().catch(toastError); });
+window.addEventListener('beforeunload', (e) => {
+  if (editorIsDirty()) { e.preventDefault(); e.returnValue = ''; }
+});
+
+async function boot() {
+  try {
+    const { needsSetup } = await get('/setup/status');
+    if (needsSetup) {
+      document.title = 'Set up · Asmin';
+      renderSetup(root, { onSuccess: (res) => startApp(res).catch(toastError) });
+      return;
+    }
+    try {
+      const me = await get('/auth/me', { quiet401: true });
+      await startApp(me);
+    } catch (err) {
+      if (err.status === 401) showLogin();
+      else throw err;
+    }
+  } catch (err) {
+    root.replaceChildren(h('div', { class: 'auth-main', style: 'min-height:100dvh' }, h('div', { class: 'card empty', role: 'alert' },
+      h('div', { class: 'art' }, icon('wifiOff')), h('h3', {}, "Can't reach Asmin"), h('p', {}, err.message),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => location.reload() }, 'Try again'))));
+  }
+}
+
+boot();
