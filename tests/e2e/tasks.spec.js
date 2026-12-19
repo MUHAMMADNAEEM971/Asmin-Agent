@@ -128,10 +128,10 @@ test.describe('Edit, complete, undo', () => {
     await createTaskApi(api, { title: t });
     await gotoView(page, '/tasks');
     const r = row(page, t);
-    await r.getByRole('checkbox').click();
-    await expect(r.getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+    await r.getByRole('checkbox', { name: /^Mark / }).click();
+    await expect(r.getByRole('checkbox', { name: /^Mark / })).toHaveAttribute('aria-checked', 'true');
     await page.locator('.toast').filter({ hasText: 'moved to Done' }).getByRole('button', { name: 'Undo' }).click();
-    await expect(row(page, t).getByRole('checkbox')).toHaveAttribute('aria-checked', 'false');
+    await expect(row(page, t).getByRole('checkbox', { name: /^Mark / })).toHaveAttribute('aria-checked', 'false');
   });
 
   test('saved edit can be undone from the toast', async ({ page }) => {
@@ -203,7 +203,7 @@ test.describe('Edit, complete, undo', () => {
     const t = `Weekly backup check ${uid()}`;
     const task = await createTaskApi(api, { title: t, recurrence: 'weekly', due_date: localDate(0) });
     await gotoView(page, '/tasks');
-    await row(page, t).first().getByRole('checkbox').click();
+    await row(page, t).first().getByRole('checkbox', { name: /^Mark / }).click();
     await expect(page.locator('.toast').filter({ hasText: 'next one has been created' })).toBeVisible();
     // Toggle back and complete again: must NOT create a duplicate.
     const cur = (await api.get(`/tasks/${task.id}`)).body.task;

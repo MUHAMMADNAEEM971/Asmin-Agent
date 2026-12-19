@@ -1,4 +1,4 @@
-# QA Report: Asmin Admin Task Manager
+# QA Report: Opsly (formerly Asmin) Admin Task Manager
 
 **Date:** 2026-12-19 · **Build:** branch `claude/admin-task-manager-prd`
 
@@ -6,9 +6,10 @@
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **12 / 12 passed** |
-| End-to-end tests (Playwright), run 1 | **379 passed, 0 failed**, 84 skipped on purpose |
-| End-to-end tests (Playwright), run 2 (stability check) | **379 passed, 0 failed**, 84 skipped on purpose |
+| Unit tests (`node:test`) | **24 / 24 passed** |
+| End-to-end tests (Playwright), Opsly release | **522 passed, 0 failed**, 97 skipped on purpose |
+| New feature + device specs repeated twice (stability check) | **429 passed, 0 failed** |
+| Earlier release (Asmin) | 379 passed, 0 failed, 84 skipped |
 
 Why tests are skipped on purpose: API-level security checks run once, on Desktop 1440, because they don't depend on screen size. Laptop-only checks (mouse drag-and-drop, keyboard shortcuts) are skipped on phones, and phone-only checks (tap-target size) are skipped on laptops.
 
@@ -98,7 +99,21 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Keyboard shortcuts work.
 - ✅ Accessibility check (axe-core, WCAG 2 A/AA): **no serious or critical problems** on Home, Tasks, Board, Calendar, the task editor and Sign-in, in **light and dark** themes.
 
-### Unit tests (`tests/unit/core.test.js`)
+### Opsly release features (`features.spec.js`, all 6 profiles)
+- ✅ Calendar Week and Agenda views; the chosen view is remembered. ✅ Drag a task to another day reschedules it (laptops). ⛔ Undated tasks appear in the "No due date" tray, never on a day.
+- ✅ Board explainer shows; grouping by priority and dragging a card changes its priority. ⛔ A filter that matches nothing leaves every column empty.
+- ✅ Template search, untick and add checklist steps, create. ✅ Custom template: save, use, delete. ⛔ A custom template needs a name; built-in templates can't be deleted; due-in-days out of range is refused.
+- ✅ CSV with real-world headers: columns guessed, 2 ready + 1 with problems, import, check fields, Undo removes them. ✅ Plain text file, one task per line. ⛔ `.xls`, a broken `.xlsx` and an expired upload are refused with a message. ⛔ Without a title column the preview is blocked.
+- ✅ All 8 export formats download and are real files (zip, PDF, calendar). ✅ Export scope and Excel download from the UI. ⛔ Unknown format → 400; signed out → 401.
+- ✅ Bulk change priority, then Undo. ⛔ A task someone else changed is skipped, not overwritten; fields that can't be bulk-edited are refused.
+- ✅ New task fields all save (due time, start date, every weekday, reminder, custom department, estimate). ⛔ Start after due, a time without a date, an invalid time, an unknown category, finishing a blocked task, a dependency cycle and a self-dependency are all refused by the server. ⛔ Members can add list items but can't rename or hide them.
+- ✅ Duplicate copies the task with an unticked checklist. ⛔ Duplicating a missing task → 404.
+- ✅ Assigning a task notifies the person, and the bell shows it. ⛔ Nobody is notified about their own actions.
+
+### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`)
+- New repeat rules (every weekday, every 2 weeks, every 3 months, yearly with Feb 29), quick-add times ("at 3pm").
+- Import parsing: dates in many formats (and rejection of 31/02), times, durations, CSV delimiters and formula prefixes, header guessing, row normalising with errors and warnings, text files, refused file types.
+- **Every export format re-imports to the same tasks** (CSV, Excel, JSON and PDF exactly, including time, checklist and assignee).
 - Quick-add parser: relative and absolute dates, rolling into next year, invalid dates, priority, labels, @person, repeat, and making sure ordinary words aren't mistaken for dates.
 - Repeating dates across month ends (Jan 31 → Feb 28/29) and leap years.
 - CSV escaping, input clean-up, password policy and hashing.
@@ -119,8 +134,16 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 | 8 | Low | The top-bar search button had the same name as the search box. | Renamed it "Open search". |
 | 9 | Low | Home didn't refresh after a quick add. | Home now refreshes when tasks change. |
 | 10 | Low | The strict security policy blocked inline styles. | Styles are applied through script instead, so the policy stays strict. |
+| 11 | **High** | Adding a member failed with a password error and no hint why. | The password box is filled with a strong generated password, with New/Copy buttons and a live checklist of the rules; the form checks before sending. |
+| 12 | **High** (data loss) | Importing a text file that mixed plain bullet lines with "Title: … / Due: …" blocks dropped the first lines. | Plain lines next to keyed blocks are now imported as tasks too; unit test added. |
+| 13 | Medium | A "Progress %" column was matched to Status on import. | Columns with % or "percent" are never auto-matched. |
+| 14 | Medium | Phones: the new select checkbox squeezed task rows into a narrow column. | Fixed the row layout for phones. |
+| 15 | Medium | Laptop 1280: the board scrolled sideways, and the week view was squeezed by the side tray. | Narrower board columns; the "No due date" tray moves below the calendar under 1360 px. |
+| 16 | Low | Task form: fields next to a hint stretched out of line. | Fields align to the top. |
 
 ## Known limitations / next steps
 - Real WebKit (Safari) and Firefox weren't tested (not installed here), so iPhone and iPad results come from emulation on Chromium.
 - Not yet implemented, from the PRD: SSO/SCIM, two-factor login, email notifications, offline editing with a sync queue (drafts are already kept on the device), file attachments.
-- The audit log has no retention or export screen yet. The JSON backup covers tasks only.
+- The audit log has no retention or export screen yet. Backups cover tasks only.
+- Import reads text from PDFs; scanned (image-only) PDFs need OCR first. Old `.xls`/`.doc` files must be saved as `.xlsx`/`.docx`.
+- Reminders appear in the in-app bell only (no email or push yet).

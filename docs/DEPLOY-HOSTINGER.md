@@ -1,6 +1,6 @@
-# Deploy Asmin on Hostinger (Web App, from GitHub)
+# Deploy Opsly on Hostinger (Web App, from GitHub)
 
-Asmin is an **Express (Node.js)** app, not Next.js. Hostinger's Web App hosting also runs Express, and detects it automatically, so no rewrite is needed.
+Opsly is an **Express (Node.js)** app, not Next.js. Hostinger's Web App hosting also runs Express, and detects it automatically, so no rewrite is needed.
 
 You need a Hostinger plan that includes Node.js Web Apps (for example Business Web Hosting or a Cloud plan).
 
@@ -16,7 +16,7 @@ You need a Hostinger plan that includes Node.js Web Apps (for example Business W
 | Setting | Value |
 |---|---|
 | Framework | Express (or "Other" if it is not detected) |
-| Node.js version | **22.x** (24.x also works). Asmin needs Node 22.13 or newer, because it uses the SQLite built into Node. |
+| Node.js version | **22.x** (24.x also works). Opsly needs Node 22.13 or newer, because it uses the SQLite built into Node. |
 | Root directory | `/` (leave empty) |
 | Install / build command | `npm install` (there is no build step) |
 | Entry file | `server/index.js` |
@@ -28,11 +28,11 @@ Add these in the app's **Environment variables** section:
 
 | Name | Value | Why |
 |---|---|---|
-| `TRUST_PROXY` | `1` | Hostinger serves HTTPS through a proxy. This lets Asmin see the real visitor IP (for sign-in lockout and the audit log) and that the visit is HTTPS. |
+| `TRUST_PROXY` | `1` | Hostinger serves HTTPS through a proxy. This lets Opsly see the real visitor IP (for sign-in lockout and the audit log) and that the visit is HTTPS. |
 | `COOKIE_SECURE` | `1` | Sign-in cookie is sent over HTTPS only. |
 | `DB_PATH` | `~/asmin-data/asmin.db` | Stores the database in your home folder, **outside** the deployed code, so it survives redeploys. `~` means your home folder. The full path is printed in the app's log at startup. |
 
-Do **not** set `PORT` or `HOST` yourself: Hostinger provides `PORT`, and when it does, Asmin listens on all interfaces. (Asmin also accepts a socket path in `PORT`, which some hosts use.)
+Do **not** set `PORT` or `HOST` yourself: Hostinger provides `PORT`, and when it does, Opsly listens on all interfaces. (Opsly also accepts a socket path in `PORT`, which some hosts use.)
 
 ## 4. First visit
 
@@ -46,12 +46,12 @@ This hasn't been tested on Hostinger yet, so check it once:
 2. In hPanel, click **Redeploy** (or push any small change to `main`).
 3. Sign in again. The task must still be there.
 
-If it is gone, check `DB_PATH` is set to `~/asmin-data/asmin.db`, then look at the runtime log for the line `Asmin database: ...` to see where the file is.
+If it is gone, check `DB_PATH` is set to `~/asmin-data/asmin.db`, then look at the runtime log for the line `Opsly database: ...` to see where the file is.
 
 ## 6. Backups
 
 - Download the `.db` file from the `DB_PATH` folder with the File Manager, on a schedule.
-- Or use **Settings → Download backup** in Asmin (JSON, tasks only).
+- Or use **Settings → Backup & export** in Opsly (all formats, plus a full JSON backup including the trash).
 
 ## Troubleshooting
 
@@ -61,3 +61,8 @@ If it is gone, check `DB_PATH` is set to `~/asmin-data/asmin.db`, then look at t
 | "Cross-origin request blocked" when saving | Set `TRUST_PROXY=1`. If you use a custom domain and it still fails, also set `APP_ORIGIN=https://your-domain.com`. |
 | You are signed out after every click | `COOKIE_SECURE=1` on a site opened over plain `http://`. Open it with `https://`. |
 | Data lost after a deploy | See step 5. |
+
+
+## Updating to the Opsly release
+
+The app was renamed from Asmin to Opsly. Keep `DB_PATH=~/asmin-data/asmin.db` as it is: the folder name doesn't matter, and changing it would start an empty database. On the first start the database is upgraded (schema v2); a backup copy `asmin.db.before-v2-<time>.bak` is written next to it first, when it already has tasks.

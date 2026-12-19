@@ -45,6 +45,7 @@ export function guessMapping(columns) {
   for (const pass of [1, 2]) {
     columns.forEach((col, i) => {
       if (mapping[i]) return;
+      if (/%|percent/i.test(String(col ?? ''))) return; // "Progress %" is a number, not a status
       const n = norm(col);
       for (const [field, words] of Object.entries(SYNONYMS)) {
         if (used.has(field)) continue;
@@ -117,6 +118,8 @@ export function linesToRecords(text) {
   if (keyed.length && keyed.length >= blocks.length / 2) {
     const records = [];
     for (const b of blocks) {
+      // A block of plain lines between keyed blocks is still a list of tasks: never drop it.
+      if (!keyed.includes(b)) { records.push(...plainLines(b)); continue; }
       const rec = {};
       let last = null;
       for (const l of b) {
@@ -128,6 +131,11 @@ export function linesToRecords(text) {
     }
     return { kind: 'records', format: 'blocks', records };
   }
+  return { kind: 'records', format: 'lines', records: plainLines(lines) };
+}
+
+/** One task per line (bullets, checkboxes, Markdown export lines); indented lines add detail to the task above. */
+function plainLines(lines) {
   const records = [];
   for (const raw of lines) {
     let l = raw.trim();
@@ -164,7 +172,7 @@ export function linesToRecords(text) {
     }
     records.push({ line: l.replace(/^\*\*(.+)\*\*$/, '$1'), ...(done ? { status: 'done' } : {}) });
   }
-  return { kind: 'records', format: 'lines', records };
+  return records;
 }
 
 function parseIcs(text) {

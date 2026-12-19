@@ -1,4 +1,4 @@
-# Asmin: Admin Task Manager
+# Opsly: Admin Task Manager
 
 A secure, easy-to-use web app where company admins (IT, HR, office, finance) plan, assign and track their work. It works on laptops and phones, and can be installed on a phone's home screen like an app.
 
@@ -8,6 +8,8 @@ Theme: two brand colours, **Indigo** `#4338ca` for actions and trust, and **Ambe
 |---|---|
 | ![Home](docs/screenshots/desktop-home.png) | ![Phone home](docs/screenshots/mobile-home.png) |
 | ![Board](docs/screenshots/desktop-board.png) | ![Quick add](docs/screenshots/mobile-quick-add.png) |
+| ![Calendar](docs/screenshots/desktop-calendar.png) | ![Phone calendar](docs/screenshots/mobile-calendar.png) |
+| ![Import & export](docs/screenshots/desktop-import-export.png) | ![Task form](docs/screenshots/desktop-task-form.png) |
 
 More screenshots are in [`docs/screenshots`](docs/screenshots). The full QA results are in [`docs/QA-REPORT.md`](docs/QA-REPORT.md).
 
@@ -25,7 +27,7 @@ npm start
 
 Open http://127.0.0.1:3000. On the first visit you create the admin account, and after that the admin adds everyone else under **People**.
 
-Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0.1, or 0.0.0.0 when the host sets `PORT`), `DB_PATH` (default `data/asmin.db`; `~/` means the home folder, relative paths start at the app folder), `COOKIE_SECURE=1` when running behind HTTPS, `TRUST_PROXY=1` when running behind a reverse proxy, `APP_ORIGIN` for a custom domain if saves are blocked.
+Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0.1, or 0.0.0.0 when the host sets `PORT`), `DB_PATH` (default `data/opsly.db`, or `data/asmin.db` if that older file already exists; `~/` means the home folder, relative paths start at the app folder), `COOKIE_SECURE=1` when running behind HTTPS, `TRUST_PROXY=1` when running behind a reverse proxy, `APP_ORIGIN` for a custom domain if saves are blocked.
 
 **Put it live on Hostinger (Web App from GitHub):** see [docs/DEPLOY-HOSTINGER.md](docs/DEPLOY-HOSTINGER.md).
 
@@ -38,13 +40,20 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - Keyboard shortcuts on laptops: `N` new task, `/` search, `G` then `H`/`T`/`B`/`C` to switch pages, `Ctrl+S` save, `?` help.
 
 **Task management**
-- List, Board (drag and drop, or the ⋯ menu on phones) and Calendar views.
-- Status, priority, category, due date, assignee, labels, description, checklist with progress, comments.
-- Repeating tasks (daily, weekly, monthly). The next task is created exactly once.
+- List, Board and Calendar views.
+- **Board (Kanban):** tasks are cards in columns (To do → In progress → Review → Done). Drag a card to change it (or use ⋯ on phones). Group by status, priority, person or category; a column with more than 8 open cards turns amber. A "What is the Board?" note explains it in the app.
+- **Calendar:** Month, Week and Agenda views. Busy days are shaded, tasks are coloured by priority, overdue days are marked. Drag a task to another day to reschedule it (with Undo), drag a task from the "No due date" tray to plan it, and download the visible period as an `.ics` calendar file.
+- **Task form:** status, priority, assignee, category, due date + time, start date, repeat, reminder, department, location, time estimate, time spent, "blocked by" another task, labels, description, checklist, comments. Category, department and location lists can be extended from the form ("+ Add new…") and managed in Settings.
+- Repeating tasks: daily, every weekday, weekly, every 2 weeks, monthly, every 3 months, yearly. The next task is created exactly once.
+- **Bulk actions:** select tasks and change status, priority, assignee, category, due date, department or location, or delete them, all with Undo. Tasks someone else just changed are skipped, never overwritten.
+- **Notifications bell:** reminders that are due, plus assignments, comments, @mentions and "unblocked" messages.
+- **Templates:** 17 ready-made workflows (HR, IT, finance, office, compliance) with search and filters. Edit the checklist, dates, person and priority before creating. Save any task as your own template, or build one from scratch.
 - Search, filters and sorting. Your filters are remembered.
-- Templates: employee onboarding, employee offboarding, monthly IT health check, purchase request.
 - Dashboard: my overdue tasks, due today, my open tasks, done this week.
-- Export to CSV (opens in Excel) and a full JSON backup.
+
+**Import & export**
+- **Import** from Excel (.xlsx), CSV/TSV, PDF, Word (.docx), TXT, Markdown, JSON and calendar (.ics) files: choose a file → match columns (guessed for you) → check every row → import. All or nothing, duplicates skipped, new categories created, and one click to undo the import. Text files take one task per line in quick-add style. Sample Excel/CSV templates are included.
+- **Export** to Excel, CSV, PDF, Word, Calendar (.ics), JSON, Markdown and Text: all tasks, or exactly the tasks you have filtered. A PDF made by Opsly can be imported back exactly.
 
 **No data loss, no history loss**
 - Drafts save on the device as you type. A reload, browser crash or expired session doesn't lose your typing.
@@ -63,7 +72,7 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - Protection against cross-site request forgery: a security token, JSON-only requests and a same-origin check.
 - Strict Content Security Policy and other security headers. Everything a user types is displayed as plain text, so it can never run as code.
 - An audit log records sign-ins, failed attempts, lockouts, admin actions, refused access and exports.
-- CSV export blocks spreadsheet formula injection.
+- CSV and Excel exports block spreadsheet formula injection. Uploaded files are checked for size, row count and zip bombs.
 
 ## Tests
 
@@ -82,8 +91,8 @@ The end-to-end tests are real browser tests (Playwright). Each run starts a fres
 ```
 server/        Express API, SQLite (node:sqlite), security, task rules, templates
 public/        Front end (plain ES modules, no build step)
-  js/views/    Home, Tasks, Board, Calendar, Templates, Trash, People, Audit, Settings, Sign-in
-tests/unit/    Parser, recurrence, validation, password, append-only and restart tests
+  js/views/    Home, Tasks, Board, Calendar, Templates, Import & export, Trash, People, Audit, Settings, Sign-in
+tests/unit/    Parser, recurrence, validation, password, append-only, restart, import and export tests
 tests/e2e/     Playwright scenarios (positive + negative) on every device
 docs/          Product requirements document, QA report, screenshots
 ```

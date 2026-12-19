@@ -20,6 +20,8 @@ export default {
     let unscheduled = [];
     const savePrefs = () => store.set('calendarPrefs', prefs);
 
+    const prevBtn = h('button', { class: 'btn btn-outline btn-icon', type: 'button', 'aria-label': 'Previous month', onclick: () => shift(-1) }, icon('chevronLeft'));
+    const nextBtn = h('button', { class: 'btn btn-outline btn-icon', type: 'button', 'aria-label': 'Next month', onclick: () => shift(1) }, icon('chevronRight'));
     const titleEl = h('h2', { class: 'cal-title', 'aria-live': 'polite' });
     const body = h('div', { class: 'cal-body' });
     const tray = h('aside', { class: 'cal-tray', 'aria-label': 'Unscheduled tasks' });
@@ -47,9 +49,9 @@ export default {
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.newTask({ due_date: selected }) }, icon('plus'), 'New task')),
       h('div', { class: 'cal-head' },
         h('div', { class: 'cal-nav' },
-          h('button', { class: 'btn btn-outline btn-icon', type: 'button', 'aria-label': 'Previous', onclick: () => shift(-1) }, icon('chevronLeft')),
+          prevBtn,
           h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => { cursor = localDateStr(); selected = cursor; load(); } }, 'Today'),
-          h('button', { class: 'btn btn-outline btn-icon', type: 'button', 'aria-label': 'Next', onclick: () => shift(1) }, icon('chevronRight')),
+          nextBtn,
           titleEl),
         viewSeg),
       h('div', { class: 'cal-filters' }, mineToggle, doneToggle, catSel, icsLink, legend),
@@ -91,6 +93,9 @@ export default {
       && (prefs.showDone || t.status !== 'done') && (!prefs.category || t.category === prefs.category));
 
     function draw() {
+      const unit = { month: 'month', week: 'week', agenda: '30 days' }[prefs.view];
+      prevBtn.setAttribute('aria-label', `Previous ${unit}`);
+      nextBtn.setAttribute('aria-label', `Next ${unit}`);
       const list = visible(tasks);
       const d = parseLocalDate(cursor);
       if (prefs.view === 'month') {

@@ -1,4 +1,4 @@
-# Asmin: notes for Claude
+# Opsly (formerly Asmin): notes for Claude
 
 Read `docs/HANDOFF.md` first. It holds the project memory: requirements, decisions, QA status and next steps.
 

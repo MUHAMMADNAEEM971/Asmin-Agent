@@ -83,7 +83,7 @@ test('board: drag and drop between columns (laptop)', async ({ page }) => {
   const task = await createTaskApi(api, { title: t, due_date: '2000-01-01' });
   await gotoView(page, '/board');
   const card = page.locator(`[data-testid="board-card"][data-task-id="${task.id}"]`);
-  await card.dragTo(page.locator('section[data-status="in_progress"]'));
+  await card.dragTo(page.locator('section[data-status="in_progress"]'), { targetPosition: { x: 40, y: 16 } }); // column header: no scrolling mid-drag
   await expect(page.locator('section[data-status="in_progress"]').locator(`[data-task-id="${task.id}"]`)).toBeVisible();
   await expect.poll(async () => (await api.get(`/tasks/${task.id}`)).body.task.status).toBe('in_progress');
 });
@@ -96,7 +96,7 @@ test('calendar: tap a day to see its tasks, add a task on that day', async ({ pa
   await gotoView(page, '/calendar');
   const cell = page.locator(`.cal-day[data-date="${due}"]`);
   if (!(await cell.count())) await page.getByRole('button', { name: 'Next month' }).click(); // tomorrow is next month
-  await page.locator(`.cal-day[data-date="${due}"]`).click();
+  await page.locator(`.cal-day[data-date="${due}"] .cal-num`).click(); // the day number, not a task chip
   await expect(page.getByTestId('day-tasks')).toContainText(t);
   await page.getByRole('button', { name: 'Add on this day' }).click();
   await expect(drawer(page).getByLabel('Due date')).toHaveValue(due);

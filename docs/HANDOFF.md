@@ -1,11 +1,11 @@
-# Handoff: Asmin Admin Task Manager
+# Handoff: Opsly (formerly Asmin) Admin Task Manager
 
-_Last updated: 2026-12-19 · Branch: `claude/admin-task-manager-prd` · Last commit before this note: `9dd8f2e`_
+_Last updated: 2026-12-19 · Branch: `claude/admin-task-manager-prd` · Opsly release (after commit `f5beada`)_
 
 This file is the project memory. Read it first when picking the work up again.
 
 ## 1. What this is
-Asmin is a secure admin task-management web app for a software company's admin team (IT, HR, office, finance). It works on laptops and phones and can be installed on a phone's home screen like an app.
+Opsly (renamed from Asmin; the user chose the name) is a secure admin task-management web app for a software company's admin team (IT, HR, office, finance). It works on laptops and phones and can be installed on a phone's home screen like an app.
 
 - Product requirements document (PRD): `docs/PRD-Admin-Task-Manager.md`
 - QA results: `docs/QA-REPORT.md`
@@ -17,6 +17,7 @@ Asmin is a secure admin task-management web app for a software company's admin t
 3. Works on **laptop and mobile**, like other apps.
 4. Every task scenario has its own real, working feature. "No copy paste" was read as "no placeholder or copied features". **Not confirmed with the user.** They may have meant blocking copy and paste in the app.
 5. A QA engineer's mindset: test every **positive and reverse (negative) scenario** with **real Playwright tests on every device**.
+6. (Opsly release) One-word brand **Opsly**; a more visual calendar; no password error when adding members; import from TXT/PDF/Excel/CSV and more, for every field; export in all common formats; advanced, easy templates; explain the Board; more real-world features; a more precise task form with more dropdowns and custom values **without breaking the layout**.
 
 ## 3. Stack and layout
 - Node.js 22.13+, Express 4, **built-in `node:sqlite`** (no native modules). WAL journal, `synchronous=FULL`.
@@ -27,12 +28,17 @@ server/app.js        all API routes, session/CSRF middleware, error handler
 server/db.js         schema + append-only triggers (audit_log, task_history)
 server/tasks.js      validation, permissions (canEdit/canDelete), history, recurrence, csvCell
 server/security.js   scrypt hashing, password policy, headers, rate limiter
-server/templates.js  onboarding / offboarding / it_monthly / purchase
+server/templates.js  17 built-in templates in 5 groups (custom ones live in the custom_templates table)
+server/importer.js   file parsing (csv/tsv/xlsx/json/txt/md/ics/docx/pdf), header guessing, row normalising
+server/exporter.js   8 export formats (csv/xlsx/pdf/docx/json/ics/md/txt); PDF embeds opsly-tasks.json for exact re-import
+server/xlsx.js       small xlsx reader/writer on jszip (exceljs was dropped for security advisories)
 public/js/main.js    boot + hash router (#/path?task=ID opens the task panel)
 public/js/shell.js   sidebar, bottom nav, + button, quick add, theme, shortcuts
 public/js/editor.js  task panel: drafts, unsaved guard, conflict dialog, history/restore
 public/js/quickadd.js natural-language parser (pure; unit-tested)
-public/js/views/*    home, tasks, board, calendar, templates, trash, users, audit, settings, auth
+public/js/views/*    home, tasks, board, calendar, templates, import, trash, users, audit, settings, auth
+public/js/notifications.js  bell: reminders + activity (polls every 60 s)
+public/js/password.js       password generator + live rule checklist (mirrors the server policy)
 tests/unit/          node:test suite
 tests/e2e/           Playwright specs; test-server.mjs starts a fresh DB on port 4173
 ```
@@ -56,7 +62,7 @@ npm run test:e2e
 ```
 
 - `npm start` serves http://127.0.0.1:3000. Environment variables: PORT, HOST, DB_PATH, COOKIE_SECURE=1, TRUST_PROXY=1.
-- `npm run test:unit` runs 12 tests.
+- `npm run test:unit` runs 24 tests.
 - `npm run test:e2e` runs the Playwright suite (~2 min) on 6 device profiles.
 
 - On the first visit (empty database) the app shows a **Setup** screen that creates the first admin. After that there is no public sign-up; admins add people.
@@ -66,16 +72,21 @@ npm run test:e2e
 - **Optimistic locking:** every task update (PATCH) must send `version`. A mismatch returns **409** with `{conflict, current}`, and the UI offers "Keep mine" (re-sends only the changed fields) or "Use theirs".
 - **History and audit are append-only.** SQLite triggers block UPDATE and DELETE on them. A permanent delete stores a `purged` snapshot in history first.
 - **Soft delete only for normal users:** tasks go to the Trash. A permanent delete is admin-only and needs the exact task title typed.
-- **Drafts** live in localStorage under the key `asmin:<userId>:draft:<taskId|new>`, saved 250 ms after typing stops. Comment drafts use `comment:<id>`.
+- **Drafts** live in localStorage under the key `opsly:<userId>:draft:<taskId|new>` (old `asmin:` keys are migrated on load by theme.js), saved 250 ms after typing stops. Comment drafts use `comment:<id>`.
 - **CSRF protection:** JSON-only requests, a same-origin check, and an `X-CSRF-Token` header for any logged-in change. `/auth/login` and `/setup` don't need the token, because they start a new session.
 - **Sessions:** 2 h idle / 12 h absolute. Deactivating a user, changing their role or resetting their password deletes all of their sessions.
 - **Lockout:** after 5 failed sign-ins the account locks for 15 minutes. A password reset unlocks it.
 - **Password policy:** at least 10 characters, letters and numbers, not a common password, and must not contain the email name. Test passwords must follow this rule; an earlier test failure came from breaking it.
 - **Recurring tasks** create the next task exactly once (`spawned_next_id`).
+- **Schema v2** (`PRAGMA user_version=2`): the tasks table is rebuilt in one transaction with new columns (start_date, due_time, reminder, estimate/spent minutes, department, location, blocked_by). A `VACUUM INTO <db>.before-v2-<ts>.bak` backup is made first when tasks exist.
+- **Custom lists** (`options` table): category/department/location. Anyone can add; admins/managers rename or hide (archived). Hidden items stay on old tasks.
+- **Task rules** (`checkTaskRules`): start ≤ due, a time needs a date, no dependency cycles, a blocked task can't be marked done.
+- **Import** is three steps (parse → preview → commit). Parsed files wait in memory per user for 30 minutes. Commit is one transaction and uses the same validation as the editor. Limits: 10 MB, 2,000 rows, 60 MB unzipped.
+- **Bulk** (`POST /api/tasks/bulk`): up to 500 items, each with its `version`; stale ones are skipped and reported.
 - **Phones** (screens 900 px wide or less) get the bottom nav + **+** button. Laptops get the sidebar + quick-add bar.
 
 ## 6. QA status
-- Last two full runs: **379 passed, 0 failed, 84 skipped on purpose** (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
+- Last full run (Opsly release): **522 passed, 0 failed, 97 skipped on purpose**; unit 24/24 (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
 - Device profiles: Desktop 1440, Laptop 1280, iPad gen 7, Pixel 7, iPhone 14, iPhone SE (320 px).
 - **Only Chromium** exists in the build environment. iOS sizes are emulated on Chromium, and real WebKit and Firefox have **not** been run.
 - 10 defects were found and fixed; see the QA report. The most important was the new-task title box grabbing focus after every redraw, which caused early saves.
@@ -83,16 +94,18 @@ npm run test:e2e
 ### Test-writing gotchas
 - `browser.newContext()` inherits the file's `test.use({ storageState })`. Use the `ANON` helper for a signed-out window.
 - The test database is shared by parallel workers. Always use unique titles (`uid()`), and never act on "the first card".
+- Drag tests: drop near the top of the target (`targetPosition`) and drag a card that is first in its column, or the page scrolls mid-drag and the wrong card moves. A busy month day shows only 3 chips (+N more): use the Week view.
 - Run axe colour-contrast checks only after waiting ~300 ms when the theme switches, so colour transitions have finished.
 
 ## 7. Open items / next steps
 - [ ] Confirm with the user what "no copy paste" meant.
 - [ ] Open a pull request into `main` (the user hasn't decided yet).
-- [ ] From the PRD, not built yet: SSO (SAML/OIDC), SCIM, two-factor login (TOTP/passkeys), email/Slack notifications, file attachments, approvals and SLA timers, automation rules, custom fields, an IP allowlist, an audit log export and retention screen.
+- [ ] From the PRD, not built yet: SSO (SAML/OIDC), SCIM, two-factor login (TOTP/passkeys), email/Slack notifications (reminders are in-app only), file attachments, approvals and SLA timers, automation rules, free-form custom fields, an IP allowlist, an audit log export and retention screen.
+- [ ] Import: OCR for scanned PDFs; old .xls/.doc.
 - [ ] Offline editing with a sync queue (today drafts are kept locally and saving needs the network).
 - [ ] Add WebKit/Firefox projects when the browsers are available (`npx playwright install webkit firefox`).
 - [x] Hosting target chosen: **Hostinger Web App from GitHub**. Guide: `docs/DEPLOY-HOSTINGER.md`. The same-origin check compares host only (not scheme), so it works behind an HTTPS proxy. `PORT` may be a number or a socket path.
-- [ ] Confirm on Hostinger that the SQLite file at `DB_PATH` survives a redeploy (not yet verified).
+- [ ] Confirm on Hostinger that the SQLite file at `DB_PATH` survives a redeploy (not yet verified). Keep `DB_PATH=~/asmin-data/asmin.db` (the user's live setting) even after the rename.
 - [ ] Optional: a Dockerfile for other hosts.
 
 ## 8. Branches

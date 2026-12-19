@@ -13,7 +13,7 @@ test.describe('Templates', () => {
     await dlg.getByLabel('Employee name').fill(name);
     await dlg.getByRole('button', { name: 'Create' }).click();
     await expect(drawer(page).getByLabel('Task title')).toHaveValue(`Onboard: ${name}`);
-    await expect(drawer(page).getByText('0/7 done')).toBeVisible();
+    await expect(drawer(page).getByText('0/9 done')).toBeVisible();
     await expect(drawer(page).getByLabel('Category')).toHaveValue('hr');
   });
 
@@ -44,7 +44,7 @@ test.describe('People', () => {
     await dlg.getByLabel('Full name').fill(`Person ${id}`);
     await dlg.getByLabel('Work email').fill(email);
     await dlg.getByLabel('Role').selectOption('manager');
-    await dlg.getByRole('button', { name: 'Generate' }).click();
+    await dlg.getByRole('button', { name: 'New', exact: true }).click();
     await expect(dlg.getByLabel('Temporary password')).not.toHaveValue('');
     await dlg.getByRole('button', { name: 'Add person' }).click();
     const userRow = page.locator(`tr[data-user-email="${email}"]`);

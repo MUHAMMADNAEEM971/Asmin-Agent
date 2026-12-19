@@ -1,4 +1,4 @@
-# PRD: Asmin – Admin Task Management Web App
+# PRD: Opsly (formerly Asmin) – Admin Task Management Web App
 
 | | |
 |---|---|
