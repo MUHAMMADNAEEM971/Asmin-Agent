@@ -8,6 +8,7 @@ You need a Hostinger plan that includes Node.js Web Apps (for example Business W
 
 1. In hPanel go to **Websites → Add website → Web App** (Hostinger may label it "Node.js app").
 2. Choose **Import Git repository**, connect your GitHub account and pick this repository and the `main` branch.
+   If the **Entry file** box is empty, type `server/index.js`.
 3. Hostinger redeploys automatically every time you push to that branch.
 
 ## 2. Build settings
@@ -29,7 +30,7 @@ Add these in the app's **Environment variables** section:
 |---|---|---|
 | `TRUST_PROXY` | `1` | Hostinger serves HTTPS through a proxy. This lets Asmin see the real visitor IP (for sign-in lockout and the audit log) and that the visit is HTTPS. |
 | `COOKIE_SECURE` | `1` | Sign-in cookie is sent over HTTPS only. |
-| `DB_PATH` | a path **outside** the deployed folder, e.g. `/home/<your-user>/asmin-data/asmin.db` | Keeps your data when Hostinger redeploys the code. |
+| `DB_PATH` | `~/asmin-data/asmin.db` | Stores the database in your home folder, **outside** the deployed code, so it survives redeploys. `~` means your home folder. The full path is printed in the app's log at startup. |
 
 Do **not** set `PORT` or `HOST` yourself: Hostinger provides `PORT`, and when it does, Asmin listens on all interfaces. (Asmin also accepts a socket path in `PORT`, which some hosts use.)
 
@@ -45,7 +46,7 @@ This hasn't been tested on Hostinger yet, so check it once:
 2. In hPanel, click **Redeploy** (or push any small change to `main`).
 3. Sign in again. The task must still be there.
 
-If it is gone, `DB_PATH` points inside the deployed folder. Change it to a folder in your home directory, as shown above.
+If it is gone, check `DB_PATH` is set to `~/asmin-data/asmin.db`, then look at the runtime log for the line `Asmin database: ...` to see where the file is.
 
 ## 6. Backups
 

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parseQuickAdd } from '../../public/js/quickadd.js';
 import { nextDue, csvCell, validateTask, isValidDate } from '../../server/tasks.js';
 import { passwordProblem, hashPassword, verifyPassword } from '../../server/security.js';
-import { openDb } from '../../server/db.js';
+import { openDb, resolveDbPath } from '../../server/db.js';
 import { createApp } from '../../server/app.js';
 
 // Fixed "today" = Wednesday 2026-12-16 for deterministic parsing.
@@ -152,4 +152,17 @@ test('data survives a server restart (durable SQLite file)', async () => {
   assert.equal(tasks[0].title, 'Survive restart');
   s.server.close(); s.db.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('DB_PATH: ~ means home folder, relative paths use the app folder', () => {
+  assert.equal(resolveDbPath('~/asmin-data/asmin.db', '/srv/app'), path.join(os.homedir(), 'asmin-data/asmin.db'));
+  assert.equal(resolveDbPath('/data/a.db', '/srv/app'), '/data/a.db');
+  assert.equal(resolveDbPath('data/a.db', '/srv/app'), '/srv/app/data/a.db');
+  assert.equal(resolveDbPath(':memory:', '/srv/app'), ':memory:');
+});
+
+test('DB_PATH: empty or blank falls back to the default; "~user" is not treated as home', () => {
+  assert.equal(resolveDbPath(undefined, '/srv/app'), undefined);
+  assert.equal(resolveDbPath('   ', '/srv/app'), undefined);
+  assert.equal(resolveDbPath('~other/a.db', '/srv/app'), '/srv/app/~other/a.db');
 });

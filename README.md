@@ -25,7 +25,7 @@ npm start
 
 Open http://127.0.0.1:3000. On the first visit you create the admin account, and after that the admin adds everyone else under **People**.
 
-Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0.1, or 0.0.0.0 when the host sets `PORT`), `DB_PATH` (default `data/asmin.db`), `COOKIE_SECURE=1` when running behind HTTPS, `TRUST_PROXY=1` when running behind a reverse proxy, `APP_ORIGIN` for a custom domain if saves are blocked.
+Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0.1, or 0.0.0.0 when the host sets `PORT`), `DB_PATH` (default `data/asmin.db`; `~/` means the home folder, relative paths start at the app folder), `COOKIE_SECURE=1` when running behind HTTPS, `TRUST_PROXY=1` when running behind a reverse proxy, `APP_ORIGIN` for a custom domain if saves are blocked.
 
 **Put it live on Hostinger (Web App from GitHub):** see [docs/DEPLOY-HOSTINGER.md](docs/DEPLOY-HOSTINGER.md).
 

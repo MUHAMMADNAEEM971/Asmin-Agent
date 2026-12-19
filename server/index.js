@@ -1,12 +1,19 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
+import { resolveDbPath } from './db.js';
+
+const appRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // PORT can be a number or, on some hosts (Passenger/LiteSpeed), a socket path.
 const rawPort = process.env.PORT;
 const port = !rawPort ? 3000 : /^\d+$/.test(rawPort) ? Number(rawPort) : rawPort;
 // Locally we listen on 127.0.0.1 only. When a host gives us PORT, its proxy must reach us.
 const host = process.env.HOST || (rawPort ? '0.0.0.0' : '127.0.0.1');
+const dbPath = resolveDbPath(process.env.DB_PATH, appRoot);
+console.log(`Asmin database: ${dbPath || path.join(appRoot, 'data', 'asmin.db')}`);
 const { app, db } = createApp({
-  dbPath: process.env.DB_PATH || undefined,
+  dbPath,
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
   secureCookies: process.env.COOKIE_SECURE === '1',
 });

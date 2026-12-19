@@ -4,6 +4,17 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+
+// DB_PATH from the environment: "~/" means the user's home folder (hosts like
+// Hostinger don't expand it), and a relative path is resolved against the app folder.
+export function resolveDbPath(value, appRoot) {
+  if (!value || !value.trim()) return undefined;
+  const v = value.trim();
+  if (v === ':memory:') return v;
+  if (v === '~' || v.startsWith('~/')) return path.join(os.homedir(), v.slice(1));
+  return path.resolve(appRoot, v);
+}
 
 export function openDb(dbPath) {
   if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true });
