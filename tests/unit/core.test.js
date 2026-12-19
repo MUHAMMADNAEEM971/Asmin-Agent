@@ -19,7 +19,7 @@ const users = [
 const qa = (s) => parseQuickAdd(s, { today, users });
 
 test('quick add: plain title is untouched', () => {
-  assert.deepEqual(qa('Order printer toner'), { title: 'Order printer toner', due_date: null, priority: null, category: null, labels: [], assignee_id: null, recurrence: null });
+  assert.deepEqual(qa('Order printer toner'), { title: 'Order printer toner', due_date: null, due_time: null, priority: null, category: null, labels: [], assignee_id: null, recurrence: null });
 });
 
 test('quick add: relative dates', () => {

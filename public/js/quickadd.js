@@ -10,16 +10,34 @@ const pad = (n) => String(n).padStart(2, '0');
 const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const plus = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
-export function parseQuickAdd(text, { today = new Date(), users = [] } = {}) {
+export function parseQuickAdd(text, { today = new Date(), users = [], categories = CATEGORIES } = {}) {
   const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const out = { title: '', due_date: null, priority: null, category: null, labels: [], assignee_id: null, recurrence: null };
+  const out = { title: '', due_date: null, due_time: null, priority: null, category: null, labels: [], assignee_id: null, recurrence: null };
+  const cats = (categories || CATEGORIES).map((c) => String(c).toLowerCase());
   let s = ` ${String(text ?? '')} `;
   const take = (re, fn) => { s = s.replace(re, (...m) => { const keep = fn(...m); return keep === false ? m[0] : ' '; }); };
 
-  // Recurrence
-  take(/\s(?:every\s+day|daily)(?=\s)/i, () => { out.recurrence = 'daily'; });
-  take(/\s(?:every\s+week|weekly)(?=\s)/i, () => { out.recurrence = 'weekly'; });
-  take(/\s(?:every\s+month|monthly)(?=\s)/i, () => { out.recurrence = 'monthly'; });
+  // Recurrence (more specific patterns first)
+  take(/\s(?:every\s+(?:weekday|work\s?day|business\s+day)s?|on\s+weekdays|weekdays)(?=\s)/i, () => { out.recurrence ||= 'weekdays'; });
+  take(/\s(?:every\s+(?:2|two|other)\s+weeks?|biweekly|fortnightly)(?=\s)/i, () => { out.recurrence ||= 'biweekly'; });
+  take(/\s(?:every\s+(?:quarter|3\s+months)|quarterly)(?=\s)/i, () => { out.recurrence ||= 'quarterly'; });
+  take(/\s(?:every\s+year|yearly|annually)(?=\s)/i, () => { out.recurrence ||= 'yearly'; });
+  take(/\s(?:every\s+day|daily)(?=\s)/i, () => { out.recurrence ||= 'daily'; });
+  take(/\s(?:every\s+week|weekly)(?=\s)/i, () => { out.recurrence ||= 'weekly'; });
+  take(/\s(?:every\s+month|monthly)(?=\s)/i, () => { out.recurrence ||= 'monthly'; });
+
+  // Time: "at 3pm", "3:30pm", "at 14:30" (a bare number is never taken as a time)
+  take(/\s(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s?(am|pm)(?=\s)/i, (m, hh, mm, ap) => {
+    let hr = Number(hh);
+    if (hr < 1 || hr > 12 || out.due_time) return false;
+    if (ap.toLowerCase() === 'pm' && hr < 12) hr += 12;
+    if (ap.toLowerCase() === 'am' && hr === 12) hr = 0;
+    out.due_time = `${pad(hr)}:${mm ?? '00'}`;
+  });
+  take(/\s(?:at\s+)([01]?\d|2[0-3]):([0-5]\d)(?=\s)/i, (m, hh, mm) => {
+    if (out.due_time) return false;
+    out.due_time = `${pad(Number(hh))}:${mm}`;
+  });
 
   // Priority: !high, !urgent, !1 ... (first one wins)
   take(/\s!([a-z0-9]+)(?=\s)/gi, (m, p) => {
@@ -31,7 +49,7 @@ export function parseQuickAdd(text, { today = new Date(), users = [] } = {}) {
   // Labels / category: #it #onboarding
   take(/\s#([\p{L}\p{N}_-]{1,30})(?=\s)/giu, (m, l) => {
     const v = l.toLowerCase();
-    if (CATEGORIES.includes(v) && !out.category) out.category = v;
+    if (cats.includes(v) && !out.category) out.category = v;
     else if (!out.labels.includes(v) && out.labels.length < 10) out.labels.push(v);
   });
 
@@ -78,7 +96,7 @@ export function parseQuickAdd(text, { today = new Date(), users = [] } = {}) {
   take(/\s(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?=\s)/i, (m, mo, d) => monthDay(mo, d));
   take(/\s(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?=\s)/i, (m, d, mo) => monthDay(mo, d));
 
-  if (out.recurrence && !out.due_date) out.due_date = fmt(base);
+  if ((out.recurrence || out.due_time) && !out.due_date) out.due_date = fmt(base);
   out.title = s.replace(/\s+/g, ' ').trim();
   return out;
 }

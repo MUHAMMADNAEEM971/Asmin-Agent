@@ -1,7 +1,7 @@
 // Boot + hash router.
 import { h, icon } from './dom.js';
 import { get, post, setCsrf } from './api.js';
-import { state, setUsers, on, isAdmin } from './state.js';
+import { state, setUsers, setOptions, on, isAdmin } from './state.js';
 import { toast, toastError } from './ui.js';
 import { buildShell, NAV } from './shell.js';
 import { openEditor, closeEditor, editorIsDirty, editorIsOpen } from './editor.js';
@@ -15,8 +15,9 @@ import trash from './views/trash.js';
 import audit from './views/audit.js';
 import users from './views/users.js';
 import settings from './views/settings.js';
+import importView from './views/import.js';
 
-const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings };
+const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView };
 const ADMIN_ONLY = new Set(NAV.filter((n) => n.admin).map((n) => n.path));
 const root = document.getElementById('app');
 
@@ -25,6 +26,7 @@ let currentPath = null;
 let viewCleanups = [];
 let pendingDefaults = {};
 let lastHash = '';
+let currentIds = '';
 let ignoreHash = false;
 
 function parseHash() {
@@ -41,10 +43,12 @@ export function navigate(path, query = {}, { replace = false } = {}) {
   else location.hash = hash;
 }
 
+const keep = () => (currentIds ? { ids: currentIds } : {});
 const ctx = {
+  query: {},
   navigate: (path) => navigate(path),
-  openTask: (id) => navigate(currentPath, { task: id }),
-  newTask: (defaults = {}) => { pendingDefaults = defaults; navigate(currentPath, { task: 'new' }); },
+  openTask: (id) => navigate(currentPath, { ...keep(), task: id }),
+  newTask: (defaults = {}) => { pendingDefaults = defaults; navigate(currentPath, { ...keep(), task: 'new' }); },
   onTasksChanged: (fn) => { viewCleanups.push(on('tasks-changed', () => fn().catch(() => {}))); },
 };
 
@@ -54,7 +58,7 @@ async function renderView(path) {
   currentPath = path;
   const view = ROUTES[path];
   shell.setActive(path, view.title);
-  document.title = `${view.title} · Asmin`;
+  document.title = `${view.title} · Opsly`;
   const el = h('div', { 'data-view': path.slice(1) });
   shell.content.replaceChildren(el);
   window.scrollTo(0, 0);
@@ -81,8 +85,10 @@ async function route() {
     const ok = await closeEditor();
     if (!ok) { ignoreHash = true; location.hash = lastHash; return; }
   }
-  if (path !== currentPath) {
+  if (path !== currentPath || (!query.task && (query.ids ?? '') !== currentIds)) {
     if (query.task && editorIsDirty()) { ignoreHash = true; location.hash = lastHash; return; }
+    currentIds = query.ids ?? '';
+    ctx.query = query;
     await renderView(path);
   }
   if (query.task) {
@@ -90,7 +96,7 @@ async function route() {
     pendingDefaults = {};
     openEditor(query.task, {
       defaults,
-      onNavigate: (id, opts = {}) => navigate(currentPath, id ? { task: id } : {}, opts),
+      onNavigate: (id, opts = {}) => navigate(currentPath, id ? { ...keep(), task: id } : keep(), opts),
     });
   }
   lastHash = location.hash;
@@ -99,7 +105,9 @@ async function route() {
 async function startApp({ user, csrf }) {
   setCsrf(csrf);
   state.me = user;
-  setUsers(await get('/users'));
+  const [users, options] = await Promise.all([get('/users'), get('/options')]);
+  setUsers(users);
+  setOptions(options);
   shell?.destroy();
   shell = buildShell({ navigate, newTask: ctx.newTask, openTask: ctx.openTask });
   root.replaceChildren(shell.root);
@@ -114,7 +122,7 @@ function showLogin() {
   currentPath = null;
   document.querySelectorAll('.drawer, .overlay, .modal, .sheet').forEach((e) => e.remove());
   document.body.style.overflow = '';
-  document.title = 'Sign in · Asmin';
+  document.title = 'Sign in · Opsly';
   renderLogin(root, { onSuccess: (res) => startApp(res).catch(toastError) });
 }
 
@@ -142,7 +150,7 @@ async function boot() {
   try {
     const { needsSetup } = await get('/setup/status');
     if (needsSetup) {
-      document.title = 'Set up · Asmin';
+      document.title = 'Set up · Opsly';
       renderSetup(root, { onSuccess: (res) => startApp(res).catch(toastError) });
       return;
     }
@@ -155,7 +163,7 @@ async function boot() {
     }
   } catch (err) {
     root.replaceChildren(h('div', { class: 'auth-main', style: 'min-height:100dvh' }, h('div', { class: 'card empty', role: 'alert' },
-      h('div', { class: 'art' }, icon('wifiOff')), h('h3', {}, "Can't reach Asmin"), h('p', {}, err.message),
+      h('div', { class: 'art' }, icon('wifiOff')), h('h3', {}, "Can't reach Opsly"), h('p', {}, err.message),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => location.reload() }, 'Try again'))));
   }
 }

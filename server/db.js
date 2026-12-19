@@ -16,6 +16,38 @@ export function resolveDbPath(value, appRoot) {
   return path.resolve(appRoot, v);
 }
 
+export const RECURRENCES = ['none', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
+export const REMINDERS = ['none', 'at_due', '1h', '1d', '2d', '1w'];
+const list = (a) => a.map((x) => `'${x}'`).join(',');
+const TASK_COLUMNS = `
+      id               INTEGER PRIMARY KEY,
+      title            TEXT NOT NULL,
+      description      TEXT NOT NULL DEFAULT '',
+      status           TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','in_progress','review','done')),
+      priority         TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low','medium','high','urgent')),
+      category         TEXT NOT NULL DEFAULT 'general',
+      start_date       TEXT,
+      due_date         TEXT,
+      due_time         TEXT,
+      assignee_id      INTEGER REFERENCES users(id),
+      created_by       INTEGER NOT NULL REFERENCES users(id),
+      labels           TEXT NOT NULL DEFAULT '[]',
+      checklist        TEXT NOT NULL DEFAULT '[]',
+      recurrence       TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN (${list(RECURRENCES)})),
+      reminder         TEXT NOT NULL DEFAULT 'none' CHECK (reminder IN (${list(REMINDERS)})),
+      estimate_minutes INTEGER,
+      spent_minutes    INTEGER NOT NULL DEFAULT 0,
+      department       TEXT NOT NULL DEFAULT '',
+      location         TEXT NOT NULL DEFAULT '',
+      blocked_by       INTEGER,
+      spawned_next_id  INTEGER,
+      version          INTEGER NOT NULL DEFAULT 1,
+      created_at       INTEGER NOT NULL,
+      updated_at       INTEGER NOT NULL,
+      completed_at     INTEGER,
+      deleted_at       INTEGER,
+      deleted_by       INTEGER`;
+
 export function openDb(dbPath) {
   if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -49,27 +81,7 @@ export function openDb(dbPath) {
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
-    CREATE TABLE IF NOT EXISTS tasks (
-      id              INTEGER PRIMARY KEY,
-      title           TEXT NOT NULL,
-      description     TEXT NOT NULL DEFAULT '',
-      status          TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','in_progress','review','done')),
-      priority        TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low','medium','high','urgent')),
-      category        TEXT NOT NULL DEFAULT 'general',
-      due_date        TEXT,
-      assignee_id     INTEGER REFERENCES users(id),
-      created_by      INTEGER NOT NULL REFERENCES users(id),
-      labels          TEXT NOT NULL DEFAULT '[]',
-      checklist       TEXT NOT NULL DEFAULT '[]',
-      recurrence      TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none','daily','weekly','monthly')),
-      spawned_next_id INTEGER,
-      version         INTEGER NOT NULL DEFAULT 1,
-      created_at      INTEGER NOT NULL,
-      updated_at      INTEGER NOT NULL,
-      completed_at    INTEGER,
-      deleted_at      INTEGER,
-      deleted_by      INTEGER
-    );
+    CREATE TABLE IF NOT EXISTS tasks (${TASK_COLUMNS});
     CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
     CREATE INDEX IF NOT EXISTS idx_tasks_deleted ON tasks(deleted_at);
@@ -107,6 +119,40 @@ export function openDb(dbPath) {
     );
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
 
+    -- Admin-managed dropdown values (custom categories, departments, locations).
+    CREATE TABLE IF NOT EXISTS options (
+      id         INTEGER PRIMARY KEY,
+      kind       TEXT NOT NULL CHECK (kind IN ('category','department','location')),
+      value      TEXT NOT NULL COLLATE NOCASE,
+      label      TEXT NOT NULL,
+      archived   INTEGER NOT NULL DEFAULT 0,
+      created_by INTEGER REFERENCES users(id),
+      created_at INTEGER NOT NULL,
+      UNIQUE (kind, value)
+    );
+
+    -- Team templates saved by users (built-in templates live in code).
+    CREATE TABLE IF NOT EXISTS custom_templates (
+      id         INTEGER PRIMARY KEY,
+      data       TEXT NOT NULL,
+      created_by INTEGER NOT NULL REFERENCES users(id),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      task_id    INTEGER,
+      kind       TEXT NOT NULL,
+      message    TEXT NOT NULL,
+      actor_id   INTEGER,
+      created_at INTEGER NOT NULL,
+      read_at    INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id);
+
     CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
       BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
@@ -116,8 +162,41 @@ export function openDb(dbPath) {
     CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON task_history
       BEGIN SELECT RAISE(ABORT, 'task history is append-only'); END;
   `);
+  migrate(db, dbPath);
   return db;
 }
+
+// Schema version 2 adds scheduling, effort, place and dependency fields to tasks
+// and widens the repeat options. SQLite cannot change a CHECK constraint in place,
+// so the tasks table is rebuilt inside one transaction, after a full backup copy.
+export const SCHEMA_VERSION = 2;
+function migrate(db, dbPath) {
+  const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
+  if (!cols.includes('due_time')) {
+    const count = db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n;
+    if (count > 0 && dbPath !== ':memory:') {
+      const backup = `${dbPath}.before-v2-${Date.now()}.bak`;
+      db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
+      console.log(`Database upgraded; a backup of the old version was saved to ${backup}`);
+    }
+    const old = ['id', 'title', 'description', 'status', 'priority', 'category', 'due_date', 'assignee_id', 'created_by',
+      'labels', 'checklist', 'recurrence', 'spawned_next_id', 'version', 'created_at', 'updated_at', 'completed_at', 'deleted_at', 'deleted_by'];
+    tx(db, () => {
+      db.exec(`CREATE TABLE tasks_v2 (${TASK_COLUMNS})`);
+      db.exec(`INSERT INTO tasks_v2 (${old.join(',')}) SELECT ${old.join(',')} FROM tasks`);
+      db.exec('DROP TABLE tasks');
+      db.exec('ALTER TABLE tasks_v2 RENAME TO tasks');
+      db.exec(TASK_INDEXES);
+    });
+  }
+  db.exec(TASK_INDEXES);
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+const TASK_INDEXES = `
+  CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
+  CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
+  CREATE INDEX IF NOT EXISTS idx_tasks_deleted ON tasks(deleted_at);`;
 
 /** Run fn inside a transaction; roll back on any error. */
 export function tx(db, fn) {

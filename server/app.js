@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, tx } from './db.js';
@@ -7,16 +9,27 @@ import {
   parseCookies, securityHeaders, rateLimiter,
 } from './security.js';
 import {
-  HttpError, validateTask, rowToTask, canEdit, canDelete, addHistory, insertTask, applyUpdate,
-  isValidDate, csvCell, STATUSES, PRIORITIES, CATEGORIES, RECURRENCES,
+  HttpError, validateTask, rowToTask, canEdit, canDelete, addHistory, insertTask, applyUpdate, checkTaskRules,
+  isValidDate, STATUSES, PRIORITIES, CATEGORIES, RECURRENCES, REMINDERS, EDITABLE, TASK_DEFAULTS, categoryExists,
 } from './tasks.js';
-import { TEMPLATES } from './templates.js';
+import { TEMPLATES, TEMPLATE_GROUPS } from './templates.js';
+import { parseFile, guessMapping, normalizeRow, rowsFromParsed, FIELDS as IMPORT_FIELDS, slug, MAX_FILE_BYTES } from './importer.js';
+import { exportTasks, FORMATS } from './exporter.js';
+import { writeXlsx } from './xlsx.js';
+
+const BUILTIN_CATEGORY_LABELS = { general: 'General', it: 'IT', hr: 'HR', finance: 'Finance', office: 'Office', security: 'Security' };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIN = 60 * 1000;
 
+// Default database file. Installs from before the rename keep using their old file.
+function defaultDbPath() {
+  const legacy = path.join(__dirname, '..', 'data', 'asmin.db');
+  return fs.existsSync(legacy) ? legacy : path.join(__dirname, '..', 'data', 'opsly.db');
+}
+
 export function createApp({
-  dbPath = path.join(__dirname, '..', 'data', 'asmin.db'),
+  dbPath = defaultDbPath(),
   idleTimeoutMs = 2 * 60 * MIN,
   absoluteTimeoutMs = 12 * 60 * MIN,
   maxFailedLogins = 5,
@@ -29,6 +42,8 @@ export function createApp({
   app.disable('x-powered-by');
   app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
   app.use(securityHeaders);
+  // File uploads for import arrive as base64 inside JSON; only that route accepts large bodies.
+  app.use('/api/import/parse', express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   // ---------- helpers ----------
@@ -70,6 +85,7 @@ export function createApp({
   const clearCookie = (res) => res.setHeader('Set-Cookie', 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
 
   const wrap = (fn) => (req, res, next) => { try { fn(req, res, next); } catch (e) { next(e); } };
+  const awrap = (fn) => (req, res, next) => { Promise.resolve().then(() => fn(req, res, next)).catch(next); };
 
   // ---------- session + CSRF middleware (API only) ----------
   app.use('/api', (req, res, next) => {
@@ -116,7 +132,7 @@ export function createApp({
 
   // ---------- setup & auth ----------
   app.get('/api/health', (req, res) => res.json({ ok: true }));
-  app.get('/api/meta', (req, res) => res.json({ statuses: STATUSES, priorities: PRIORITIES, categories: CATEGORIES, recurrences: RECURRENCES }));
+  app.get('/api/meta', (req, res) => res.json({ statuses: STATUSES, priorities: PRIORITIES, categories: CATEGORIES, recurrences: RECURRENCES, reminders: REMINDERS }));
 
   app.get('/api/setup/status', wrap((req, res) => {
     const n = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
@@ -273,9 +289,88 @@ export function createApp({
     res.json({ ok: true });
   }));
 
+  // ---------- dropdown options (custom categories, departments, locations) ----------
+  const OPTION_KINDS = ['category', 'department', 'location'];
+  function listOptions() {
+    const rows = db.prepare('SELECT id, kind, value, label, archived FROM options ORDER BY kind, label COLLATE NOCASE').all();
+    const out = { category: CATEGORIES.map((c) => ({ value: c, label: BUILTIN_CATEGORY_LABELS[c], builtin: true })), department: [], location: [] };
+    for (const r of rows) out[r.kind].push({ id: r.id, value: r.value, label: r.label, archived: !!r.archived });
+    return out;
+  }
+  const categoryLabel = (v) => BUILTIN_CATEGORY_LABELS[v]
+    ?? db.prepare("SELECT label FROM options WHERE kind = 'category' AND value = ?").get(v)?.label ?? v;
+  /** Create (or un-archive) an option. Returns { value, label, created }. */
+  function ensureOption(kind, label, userId) {
+    const clean = String(label ?? '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length > 40) throw new HttpError(400, 'Name must be 1-40 characters.', { field: 'label' });
+    const value = kind === 'category' ? slug(clean) : clean;
+    if (kind === 'category' && CATEGORIES.includes(value)) return { value, label: BUILTIN_CATEGORY_LABELS[value], created: false };
+    const existing = db.prepare('SELECT * FROM options WHERE kind = ? AND (value = ? OR label = ? COLLATE NOCASE)').get(kind, value, clean);
+    if (existing) {
+      if (existing.archived) db.prepare('UPDATE options SET archived = 0 WHERE id = ?').run(existing.id);
+      return { value: existing.value, label: existing.label, created: false };
+    }
+    db.prepare('INSERT INTO options (kind, value, label, created_by, created_at) VALUES (?,?,?,?,?)').run(kind, value, clean, userId, now());
+    return { value, label: clean, created: true };
+  }
+
+  app.get('/api/options', requireAuth, (req, res) => res.json(listOptions()));
+  app.post('/api/options', requireAuth, wrap((req, res) => {
+    const kind = req.body?.kind;
+    if (!OPTION_KINDS.includes(kind)) throw new HttpError(400, 'Unknown list.');
+    const r = tx(db, () => ensureOption(kind, req.body?.label, req.user.id));
+    if (r.created) audit(req, 'option.created', `${kind}:${r.value}`, { label: r.label });
+    res.status(r.created ? 201 : 200).json(r);
+  }));
+  app.patch('/api/options/:id', requireAuth, requireRole('admin', 'manager'), wrap((req, res) => {
+    const opt = db.prepare('SELECT * FROM options WHERE id = ?').get(Number(req.params.id));
+    if (!opt) throw new HttpError(404, 'Not found.');
+    const patch = {};
+    if (req.body?.label !== undefined) {
+      const l = String(req.body.label).replace(/\s+/g, ' ').trim();
+      if (!l || l.length > 40) throw new HttpError(400, 'Name must be 1-40 characters.', { field: 'label' });
+      patch.label = l;
+    }
+    if (req.body?.archived !== undefined) patch.archived = req.body.archived ? 1 : 0;
+    const keys = Object.keys(patch);
+    if (keys.length) db.prepare(`UPDATE options SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k]), opt.id);
+    audit(req, 'option.updated', `${opt.kind}:${opt.value}`, patch);
+    res.json(listOptions());
+  }));
+
+  // ---------- notifications ----------
+  function notify(userIds, { taskId, kind, message, actorId }) {
+    const stmt = db.prepare('INSERT INTO notifications (user_id, task_id, kind, message, actor_id, created_at) VALUES (?,?,?,?,?,?)');
+    for (const uid of new Set(userIds)) {
+      if (!uid || uid === actorId) continue;
+      const u = db.prepare('SELECT active FROM users WHERE id = ?').get(uid);
+      if (u?.active) stmt.run(uid, taskId, kind, message.slice(0, 300), actorId, now());
+    }
+  }
+  app.get('/api/notifications', requireAuth, wrap((req, res) => {
+    const items = db.prepare(`SELECT n.*, u.name AS actor_name FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
+      WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 50`).all(req.user.id);
+    const unread = db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL').get(req.user.id).n;
+    // Due-soon and reminder candidates; the browser decides with its local clock which are due now.
+    const upcoming = db.prepare(`SELECT id, title, due_date, due_time, reminder, status, priority FROM tasks
+      WHERE deleted_at IS NULL AND status != 'done' AND assignee_id = ? AND due_date IS NOT NULL AND due_date <= ?
+      ORDER BY due_date, due_time LIMIT 50`).all(req.user.id, new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10));
+    res.json({ items, unread, upcoming });
+  }));
+  app.post('/api/notifications/read', requireAuth, wrap((req, res) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : null;
+    if (ids) for (const id of ids) db.prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL').run(now(), id, req.user.id);
+    else db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(now(), req.user.id);
+    res.json({ ok: true });
+  }));
+
   // ---------- tasks ----------
   const getTaskRow = (id) => rowToTask(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(id)));
-  const withCan = (user, t) => t && ({ ...t, can: { edit: canEdit(user, t), delete: canDelete(user, t) } });
+  const waitingStmt = () => db.prepare("SELECT 1 FROM tasks WHERE id = ? AND status != 'done' AND deleted_at IS NULL");
+  const withCan = (user, t) => t && ({
+    ...t, can: { edit: canEdit(user, t), delete: canDelete(user, t) },
+    waiting: !!(t.blocked_by && t.status !== 'done' && waitingStmt().get(t.blocked_by)),
+  });
   function loadTask(req) {
     const t = getTaskRow(req.params.id);
     if (!t) throw new HttpError(404, 'Task not found. It may have been permanently deleted.');
@@ -288,41 +383,54 @@ export function createApp({
     throw e;
   }
 
-  app.get('/api/tasks', requireAuth, wrap((req, res) => {
-    const q = req.query;
+  /** Build the WHERE/ORDER for a task list from query parameters (shared by the list and exports). */
+  function taskQuery(q, user) {
     const where = [];
     const args = [];
     where.push(q.deleted === '1' ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL');
     if (q.status && STATUSES.includes(q.status)) { where.push('status = ?'); args.push(q.status); }
     if (q.open === '1') where.push("status != 'done'");
     if (q.priority && PRIORITIES.includes(q.priority)) { where.push('priority = ?'); args.push(q.priority); }
-    if (q.category && CATEGORIES.includes(q.category)) { where.push('category = ?'); args.push(q.category); }
-    if (q.assignee === 'me') { where.push('assignee_id = ?'); args.push(req.user.id); }
+    if (typeof q.category === 'string' && q.category && categoryExists(db, q.category)) { where.push('category = ?'); args.push(q.category); }
+    for (const k of ['department', 'location']) {
+      if (typeof q[k] === 'string' && q[k] && q[k].length <= 60) { where.push(`${k} = ? COLLATE NOCASE`); args.push(q[k]); }
+    }
+    if (typeof q.label === 'string' && /^[\p{L}\p{N}_-]{1,30}$/u.test(q.label)) { where.push('labels LIKE ?'); args.push(`%"${q.label.toLowerCase()}"%`); }
+    if (q.assignee === 'me') { where.push('assignee_id = ?'); args.push(user.id); }
     else if (q.assignee === 'none') where.push('assignee_id IS NULL');
     else if (q.assignee && /^\d+$/.test(q.assignee)) { where.push('assignee_id = ?'); args.push(Number(q.assignee)); }
+    if (q.ids && /^\d+(,\d+)*$/.test(q.ids)) { const ids = q.ids.split(',').slice(0, 1000).map(Number); where.push(`id IN (${ids.map(() => '?').join(',')})`); args.push(...ids); }
     const today = isValidDate(q.today) ? q.today : new Date().toISOString().slice(0, 10);
     if (q.due === 'overdue') { where.push("due_date < ? AND status != 'done'"); args.push(today); }
     else if (q.due === 'today') { where.push('due_date = ?'); args.push(today); }
+    else if (q.due === 'week') { where.push('due_date >= ? AND due_date <= ?'); args.push(today, new Date(Date.parse(`${today}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10)); }
     else if (q.due === 'none') where.push('due_date IS NULL');
+    else if (q.due === 'scheduled') where.push('due_date IS NOT NULL');
     if (isValidDate(q.from)) { where.push('due_date >= ?'); args.push(q.from); }
     if (isValidDate(q.to)) { where.push('due_date <= ?'); args.push(q.to); }
+    if (q.blocked === '1') where.push("blocked_by IS NOT NULL AND EXISTS (SELECT 1 FROM tasks b WHERE b.id = tasks.blocked_by AND b.status != 'done' AND b.deleted_at IS NULL)");
     if (typeof q.q === 'string' && q.q.trim()) {
       const like = `%${q.q.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      where.push("(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR labels LIKE ? ESCAPE '\\')");
-      args.push(like, like, like);
+      where.push("(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR labels LIKE ? ESCAPE '\\' OR department LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\')");
+      args.push(like, like, like, like, like);
     }
     const sorts = {
-      smart: "CASE WHEN status = 'done' THEN 1 ELSE 0 END, due_date IS NULL, due_date, CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, id DESC",
-      due: 'due_date IS NULL, due_date, id DESC',
+      smart: "CASE WHEN status = 'done' THEN 1 ELSE 0 END, due_date IS NULL, due_date, due_time IS NULL, due_time, CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, id DESC",
+      due: 'due_date IS NULL, due_date, due_time IS NULL, due_time, id DESC',
       priority: "CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, due_date IS NULL, due_date",
       updated: 'updated_at DESC',
       created: 'created_at DESC',
       title: 'title COLLATE NOCASE',
       deleted: 'deleted_at DESC',
+      id: 'id',
     };
-    const order = sorts[q.sort] ?? sorts.smart;
-    const limit = Math.min(Math.max(Number(q.limit) || 500, 1), 1000);
-    const rows = db.prepare(`SELECT * FROM tasks WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${limit}`).all(...args);
+    return { where: where.join(' AND '), args, order: sorts[q.sort] ?? sorts.smart };
+  }
+
+  app.get('/api/tasks', requireAuth, wrap((req, res) => {
+    const { where, args, order } = taskQuery(req.query, req.user);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 500, 1), 1000);
+    const rows = db.prepare(`SELECT * FROM tasks WHERE ${where} ORDER BY ${order} LIMIT ${limit}`).all(...args);
     res.json(rows.map((r) => withCan(req.user, rowToTask(r))));
   }));
 
@@ -337,7 +445,12 @@ export function createApp({
 
   app.post('/api/tasks', requireAuth, wrap((req, res) => {
     const data = validateTask(req.body, { db });
-    const task = tx(db, () => getTaskRow(insertTask(db, data, req.user.id)));
+    checkTaskRules(db, { ...TASK_DEFAULTS, ...data });
+    const task = tx(db, () => {
+      const t = getTaskRow(insertTask(db, data, req.user.id));
+      if (t.assignee_id) notify([t.assignee_id], { taskId: t.id, kind: 'assigned', message: `${req.user.name} assigned you "${t.title}"`, actorId: req.user.id });
+      return t;
+    });
     audit(req, 'task.created', `task:${task.id}`, { title: task.title });
     res.status(201).json(withCan(req.user, task));
   }));
@@ -354,7 +467,17 @@ export function createApp({
         // Optimistic locking: never silently overwrite someone else's change.
         throw new HttpError(409, 'Someone else changed this task while you were editing.', { conflict: true, current: withCan(req.user, current) });
       }
-      return applyUpdate(db, current, patch, req.user.id);
+      checkTaskRules(db, { ...current, ...patch }, current.id);
+      const r = applyUpdate(db, current, patch, req.user.id);
+      if (r.changes.assignee_id && r.task.assignee_id) {
+        notify([r.task.assignee_id], { taskId: r.task.id, kind: 'assigned', message: `${req.user.name} assigned you "${r.task.title}"`, actorId: req.user.id });
+      }
+      if (r.changes.status?.[1] === 'done') {
+        // Tell people whose tasks were waiting on this one.
+        const waiting = db.prepare('SELECT id, title, assignee_id FROM tasks WHERE blocked_by = ? AND deleted_at IS NULL AND status != ?').all(r.task.id, 'done');
+        for (const w of waiting) notify([w.assignee_id], { taskId: w.id, kind: 'unblocked', message: `"${r.task.title}" is done, so you can start "${w.title}"`, actorId: req.user.id });
+      }
+      return r;
     });
     if (Object.keys(result.changes).length) audit(req, 'task.updated', `task:${result.task.id}`, { fields: Object.keys(result.changes) });
     res.json({ task: withCan(req.user, result.task), changes: result.changes, spawnedId: result.spawnedId });
@@ -416,7 +539,9 @@ export function createApp({
         && !db.prepare('SELECT id FROM users WHERE id = ? AND active = 1').get(patch.assignee_id)) {
         patch.assignee_id = null; // previous assignee was deactivated
       }
-      return applyUpdate(db, current, validateTask(patch, { partial: true, db }), req.user.id, 'reverted');
+      const clean = validateTask(patch, { partial: true, db });
+      checkTaskRules(db, { ...current, ...clean }, current.id);
+      return applyUpdate(db, current, clean, req.user.id, 'reverted');
     });
     audit(req, 'task.reverted', `task:${result.task.id}`, { historyId });
     res.json({ task: withCan(req.user, result.task), changes: result.changes });
@@ -429,32 +554,161 @@ export function createApp({
     const t = loadTask(req);
     if (t.deleted_at) throw new HttpError(409, 'This task is in the trash.');
     const r = db.prepare('INSERT INTO comments (task_id, user_id, body, created_at) VALUES (?,?,?,?)').run(t.id, req.user.id, body, now());
+    // Notify the assignee and creator, plus anyone @mentioned by first name or email name.
+    const mentioned = [...body.matchAll(/@([\p{L}\p{N}._-]{2,40})/gu)].map((m) => m[1].toLowerCase());
+    const mentionIds = mentioned.length ? db.prepare('SELECT id, name, email FROM users WHERE active = 1').all()
+      .filter((u) => mentioned.includes(u.name.toLowerCase().split(/\s+/)[0]) || mentioned.includes(u.email.toLowerCase().split('@')[0])).map((u) => u.id) : [];
+    notify(mentionIds, { taskId: t.id, kind: 'mention', message: `${req.user.name} mentioned you on "${t.title}"`, actorId: req.user.id });
+    notify([t.assignee_id, t.created_by].filter((x) => !mentionIds.includes(x)), { taskId: t.id, kind: 'comment', message: `${req.user.name} commented on "${t.title}"`, actorId: req.user.id });
     audit(req, 'comment.created', `task:${t.id}`);
     res.status(201).json({ id: Number(r.lastInsertRowid), task_id: t.id, user_id: req.user.id, user_name: req.user.name, body, created_at: now() });
   }));
 
+  app.post('/api/tasks/:id/duplicate', requireAuth, wrap((req, res) => {
+    const task = tx(db, () => {
+      const t = loadTask(req);
+      if (t.deleted_at) throw new HttpError(409, 'Restore the task from the trash first.');
+      const copy = Object.fromEntries(EDITABLE.map((k) => [k, t[k]]));
+      const data = validateTask({
+        ...copy, title: `Copy of ${t.title}`.slice(0, 200), status: 'todo', spent_minutes: 0,
+        checklist: t.checklist.map((c) => ({ text: c.text, done: false })),
+        category: categoryExists(db, t.category) ? t.category : 'general',
+        assignee_id: t.assignee_id && db.prepare('SELECT id FROM users WHERE id = ? AND active = 1').get(t.assignee_id) ? t.assignee_id : null,
+        blocked_by: t.blocked_by && db.prepare('SELECT id FROM tasks WHERE id = ? AND deleted_at IS NULL').get(t.blocked_by) ? t.blocked_by : null,
+      }, { db });
+      return getTaskRow(insertTask(db, data, req.user.id, { duplicated_from: t.id }));
+    });
+    audit(req, 'task.duplicated', `task:${task.id}`, { from: Number(req.params.id) });
+    res.status(201).json(withCan(req.user, task));
+  }));
+
+  // Bulk changes: every item carries its version, so a task someone else just changed is skipped, never overwritten.
+  const BULK_FIELDS = ['status', 'priority', 'category', 'assignee_id', 'due_date', 'department', 'location'];
+  app.post('/api/tasks/bulk', requireAuth, wrap((req, res) => {
+    const { items, action, field, value } = req.body ?? {};
+    if (!Array.isArray(items) || !items.length || items.length > 500) throw new HttpError(400, 'Choose between 1 and 500 tasks.');
+    if (!['update', 'delete', 'restore'].includes(action)) throw new HttpError(400, 'Unknown bulk action.');
+    let patch = null;
+    if (action === 'update') {
+      if (!BULK_FIELDS.includes(field)) throw new HttpError(400, 'This field cannot be changed in bulk.');
+      patch = validateTask({ [field]: value }, { partial: true, db });
+    }
+    const done = [];
+    const skipped = [];
+    tx(db, () => {
+      for (const it of items) {
+        const id = Number(it?.id);
+        const t = getTaskRow(id);
+        const skip = (reason) => skipped.push({ id, title: t?.title ?? null, reason });
+        if (!t) { skip('not found'); continue; }
+        if (action === 'update') {
+          if (t.deleted_at) { skip('in trash'); continue; }
+          if (!canEdit(req.user, t)) { skip('no permission'); continue; }
+          if (Number(it.version) !== t.version) { skip('changed by someone else'); continue; }
+          try { checkTaskRules(db, { ...t, ...patch }, t.id); } catch (e) { skip(e.message); continue; }
+          const r = applyUpdate(db, t, patch, req.user.id);
+          if (r.changes.assignee_id && r.task.assignee_id) notify([r.task.assignee_id], { taskId: t.id, kind: 'assigned', message: `${req.user.name} assigned you "${t.title}"`, actorId: req.user.id });
+          done.push({ id, before: { [field]: t[field] }, version: r.task.version });
+        } else {
+          if (!canDelete(req.user, t)) { skip('no permission'); continue; }
+          if (action === 'delete' && !t.deleted_at) {
+            db.prepare('UPDATE tasks SET deleted_at = ?, deleted_by = ?, version = version + 1, updated_at = ? WHERE id = ?').run(now(), req.user.id, now(), t.id);
+            addHistory(db, t.id, req.user.id, 'deleted');
+          } else if (action === 'restore' && t.deleted_at) {
+            db.prepare('UPDATE tasks SET deleted_at = NULL, deleted_by = NULL, version = version + 1, updated_at = ? WHERE id = ?').run(now(), t.id);
+            addHistory(db, t.id, req.user.id, 'restored');
+          } else { skip(action === 'delete' ? 'already in trash' : 'not in trash'); continue; }
+          done.push({ id });
+        }
+      }
+    });
+    audit(req, `task.bulk_${action}`, null, { field: field ?? null, count: done.length, skipped: skipped.length });
+    res.json({ done, skipped });
+  }));
+
   // ---------- templates ----------
-  app.get('/api/templates', requireAuth, (req, res) => res.json(Object.values(TEMPLATES)));
+  const customToTemplate = (row) => ({ ...JSON.parse(row.data), key: `c${row.id}`, source: 'custom', id: row.id, created_by: row.created_by });
+  function allTemplates() {
+    const custom = db.prepare('SELECT * FROM custom_templates WHERE deleted_at IS NULL ORDER BY id DESC').all().map(customToTemplate);
+    return [...custom, ...Object.values(TEMPLATES)];
+  }
+  function findTemplate(key) {
+    if (TEMPLATES[key]) return TEMPLATES[key];
+    const m = /^c(\d+)$/.exec(key);
+    const row = m && db.prepare('SELECT * FROM custom_templates WHERE id = ? AND deleted_at IS NULL').get(Number(m[1]));
+    return row ? customToTemplate(row) : null;
+  }
+  function cleanTemplate(body) {
+    const fail = (field, msg) => { throw new HttpError(400, msg, { field }); };
+    const name = String(body?.name ?? '').trim();
+    if (!name || name.length > 80) fail('name', 'Template name is required (max 80 characters).');
+    const base = validateTask({
+      title: name, description: body.description ?? '', priority: body.priority ?? 'medium', category: body.category ?? 'general',
+      recurrence: body.recurrence ?? 'none', reminder: body.reminder ?? 'none', labels: body.labels ?? [], checklist: (body.checklist ?? []).map((c) => (typeof c === 'string' ? { text: c } : c)),
+      estimate_minutes: body.estimate_minutes ?? null, department: body.department ?? '',
+    }, { db });
+    const dueInDays = body.dueInDays === null || body.dueInDays === '' || body.dueInDays === undefined ? null : Number(body.dueInDays);
+    if (dueInDays !== null && (!Number.isInteger(dueInDays) || dueInDays < 0 || dueInDays > 365)) fail('dueInDays', 'Due in days must be 0-365.');
+    const subjectLabel = body.subjectLabel ? String(body.subjectLabel).trim().slice(0, 60) : null;
+    return {
+      name, group: 'Your templates', icon: 'template', description: base.description.slice(0, 300), category: base.category, priority: base.priority,
+      recurrence: base.recurrence, reminder: base.reminder, labels: base.labels, department: base.department, estimate_minutes: base.estimate_minutes,
+      titlePrefix: String(body.titlePrefix ?? name).trim().slice(0, 120) || name, subjectLabel, subjectPlaceholder: subjectLabel ? String(body.subjectPlaceholder ?? '').slice(0, 80) : null,
+      dueInDays, checklist: base.checklist.map((c) => c.text),
+    };
+  }
+  app.get('/api/templates', requireAuth, (req, res) => res.json({ groups: [...TEMPLATE_GROUPS, 'Your templates'], templates: allTemplates() }));
+  app.post('/api/templates', requireAuth, wrap((req, res) => {
+    const data = cleanTemplate(req.body);
+    const r = db.prepare('INSERT INTO custom_templates (data, created_by, created_at, updated_at) VALUES (?,?,?,?)').run(JSON.stringify(data), req.user.id, now(), now());
+    const tpl = findTemplate(`c${Number(r.lastInsertRowid)}`);
+    audit(req, 'template.created', tpl.key, { name: tpl.name });
+    res.status(201).json(tpl);
+  }));
+  app.delete('/api/templates/:key', requireAuth, wrap((req, res) => {
+    const tpl = findTemplate(req.params.key);
+    if (!tpl || tpl.source !== 'custom') throw new HttpError(404, 'Template not found. Built-in templates cannot be deleted.');
+    if (tpl.created_by !== req.user.id && !['admin', 'manager'].includes(req.user.role)) throw new HttpError(403, 'Only the person who made this template or a manager can delete it.');
+    db.prepare('UPDATE custom_templates SET deleted_at = ? WHERE id = ?').run(now(), tpl.id);
+    audit(req, 'template.deleted', tpl.key, { name: tpl.name });
+    res.json({ ok: true });
+  }));
   app.post('/api/templates/:key/apply', requireAuth, wrap((req, res) => {
-    const tpl = TEMPLATES[req.params.key];
+    const tpl = findTemplate(req.params.key);
     if (!tpl) throw new HttpError(404, 'Template not found.');
     const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
-    if (tpl.key !== 'it_monthly' && !subject) throw new HttpError(400, 'Please enter who or what this is for.', { field: 'subject' });
+    if (tpl.subjectLabel && !subject) throw new HttpError(400, `Please fill in "${tpl.subjectLabel}".`, { field: 'subject' });
+    if (subject.length > 120) throw new HttpError(400, 'Keep this under 120 characters.', { field: 'subject' });
     const start = isValidDate(req.body?.startDate) ? req.body.startDate : new Date().toISOString().slice(0, 10);
-    const due = new Date(`${start}T00:00:00Z`);
-    due.setUTCDate(due.getUTCDate() + tpl.dueInDays);
+    let due = null;
+    if (isValidDate(req.body?.dueDate)) due = req.body.dueDate;
+    else if (tpl.dueInDays !== null && tpl.dueInDays !== undefined) {
+      const d = new Date(`${start}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + tpl.dueInDays);
+      due = d.toISOString().slice(0, 10);
+    }
+    const checklist = Array.isArray(req.body?.checklist) ? req.body.checklist : tpl.checklist;
     const data = validateTask({
       title: subject ? `${tpl.titlePrefix}: ${subject}` : tpl.titlePrefix,
       description: tpl.description,
-      category: tpl.category,
-      priority: tpl.priority,
+      category: categoryExists(db, tpl.category) ? tpl.category : 'general',
+      priority: PRIORITIES.includes(req.body?.priority) ? req.body.priority : tpl.priority,
       recurrence: tpl.recurrence ?? 'none',
-      due_date: due.toISOString().slice(0, 10),
+      reminder: tpl.reminder ?? 'none',
+      start_date: start,
+      due_date: due,
       assignee_id: req.body?.assignee_id ?? null,
-      labels: [tpl.key.replace('_', '-')],
-      checklist: tpl.checklist.map((text) => ({ text, done: false })),
+      labels: tpl.labels ?? [],
+      department: tpl.department ?? '',
+      estimate_minutes: tpl.estimate_minutes ?? null,
+      checklist: checklist.map((c) => ({ text: typeof c === 'string' ? c : c?.text, done: false })),
     }, { db });
-    const task = tx(db, () => getTaskRow(insertTask(db, data, req.user.id)));
+    checkTaskRules(db, { ...TASK_DEFAULTS, ...data });
+    const task = tx(db, () => {
+      const t = getTaskRow(insertTask(db, data, req.user.id, { template: tpl.key }));
+      if (t.assignee_id) notify([t.assignee_id], { taskId: t.id, kind: 'assigned', message: `${req.user.name} assigned you "${t.title}"`, actorId: req.user.id });
+      return t;
+    });
     audit(req, 'template.applied', `task:${task.id}`, { template: tpl.key });
     res.status(201).json(withCan(req.user, task));
   }));
@@ -487,27 +741,150 @@ export function createApp({
     res.json(rows.map((r) => ({ ...r, details: JSON.parse(r.details) })));
   }));
 
-  // ---------- export (backup) ----------
-  app.get('/api/export/tasks.csv', requireAuth, wrap((req, res) => {
-    const users = Object.fromEntries(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
-    const rows = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY id').all().map(rowToTask);
-    const head = ['id', 'title', 'status', 'priority', 'category', 'due_date', 'assignee', 'labels', 'checklist_done', 'description'];
-    const lines = [head.map(csvCell).join(',')];
-    for (const t of rows) {
-      lines.push([t.id, t.title, t.status, t.priority, t.category, t.due_date, users[t.assignee_id] ?? '',
-        t.labels.join(' '), `${t.checklist.filter((c) => c.done).length}/${t.checklist.length}`, t.description].map(csvCell).join(','));
-    }
-    audit(req, 'export.tasks', null, { format: 'csv', count: rows.length });
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="asmin-tasks-${new Date().toISOString().slice(0, 10)}.csv"`);
-    res.send(`\ufeff${lines.join('\r\n')}`);
+  // ---------- export ----------
+  const userMap = () => Object.fromEntries(db.prepare('SELECT id, name, email FROM users').all().map((u) => [u.id, u]));
+  async function sendExport(req, res, format, { all = false } = {}) {
+    if (!FORMATS[format]) throw new HttpError(400, 'Unknown export format.');
+    const q = all ? { sort: 'id', deleted: req.query.deleted } : { ...req.query, sort: req.query.sort || 'id' };
+    const { where, args, order } = taskQuery(q, req.user);
+    const tasks = db.prepare(`SELECT * FROM tasks WHERE ${where} ORDER BY ${order} LIMIT 10000`).all(...args).map(rowToTask);
+    const filters = ['status', 'priority', 'category', 'assignee', 'due', 'q', 'department', 'location', 'label'].filter((k) => !all && req.query[k]);
+    const buf = await exportTasks(format, tasks, {
+      users: userMap(), categoryLabel, title: req.query.deleted === '1' ? 'Trash' : 'Tasks',
+      filterSummary: filters.length ? `filtered by ${filters.join(', ')}` : '',
+    });
+    audit(req, 'export.tasks', null, { format, count: tasks.length, filtered: filters.length > 0 });
+    res.setHeader('Content-Type', FORMATS[format].mime);
+    res.setHeader('Content-Disposition', `attachment; filename="opsly-tasks-${new Date().toISOString().slice(0, 10)}.${FORMATS[format].ext}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buf);
+  }
+  app.get('/api/export', requireAuth, awrap((req, res) => sendExport(req, res, String(req.query.format || 'csv'))));
+  // Older links keep working.
+  app.get('/api/export/tasks.csv', requireAuth, awrap((req, res) => sendExport(req, res, 'csv', { all: true })));
+  app.get('/api/export/tasks.json', requireAuth, awrap(async (req, res) => {
+    const rows = db.prepare('SELECT * FROM tasks ORDER BY id').all().map(rowToTask);
+    audit(req, 'export.tasks', null, { format: 'json-backup', count: rows.length });
+    res.setHeader('Content-Disposition', `attachment; filename="opsly-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.json({ app: 'Opsly', exported_at: new Date().toISOString(), tasks: rows });
   }));
 
-  app.get('/api/export/tasks.json', requireAuth, wrap((req, res) => {
-    const rows = db.prepare('SELECT * FROM tasks ORDER BY id').all().map(rowToTask);
-    audit(req, 'export.tasks', null, { format: 'json', count: rows.length });
-    res.setHeader('Content-Disposition', `attachment; filename="asmin-backup-${new Date().toISOString().slice(0, 10)}.json"`);
-    res.json({ exported_at: new Date().toISOString(), tasks: rows });
+  // ---------- import ----------
+  // Parsed files wait here (per user, 30 minutes) between upload, mapping/preview and the final import.
+  const pending = new Map();
+  const IMPORT_TTL = 30 * MIN;
+  function getPending(req) {
+    const p = pending.get(String(req.body?.token ?? ''));
+    if (!p || p.userId !== req.user.id || p.expires < now()) throw new HttpError(410, 'This upload has expired. Please choose the file again.');
+    return p;
+  }
+  app.post('/api/import/parse', requireAuth, awrap(async (req, res) => {
+    for (const [k, v] of pending) if (v.expires < now()) pending.delete(k);
+    const filename = String(req.body?.filename ?? '').slice(0, 200);
+    const b64 = typeof req.body?.data === 'string' ? req.body.data : '';
+    if (!filename || !b64) throw new HttpError(400, 'Choose a file to import.');
+    const buffer = Buffer.from(b64, 'base64');
+    if (buffer.length > MAX_FILE_BYTES) throw new HttpError(413, 'The file is larger than 10 MB.');
+    let parsed;
+    try { parsed = await parseFile(filename, buffer); } catch (e) { throw new HttpError(400, e.message || 'This file could not be read.'); }
+    const mine = [...pending.entries()].filter(([, v]) => v.userId === req.user.id);
+    if (mine.length >= 5) pending.delete(mine[0][0]);
+    const token = crypto.randomBytes(16).toString('hex');
+    pending.set(token, { userId: req.user.id, filename, parsed, expires: now() + IMPORT_TTL });
+    res.json({
+      token, filename, kind: parsed.kind, format: parsed.format ?? parsed.ext,
+      columns: parsed.columns ?? null,
+      sample: parsed.kind === 'table' ? parsed.rows.slice(0, 5) : parsed.records.slice(0, 5),
+      rowCount: parsed.kind === 'table' ? parsed.rows.length : parsed.records.length,
+      mapping: parsed.kind === 'table' ? guessMapping(parsed.columns) : null,
+      fields: IMPORT_FIELDS,
+    });
+  }));
+
+  function buildImport(req, p) {
+    const mapping = req.body?.mapping && typeof req.body.mapping === 'object' ? req.body.mapping : {};
+    const dateFormat = ['auto', 'dmy', 'mdy'].includes(req.body?.dateFormat) ? req.body.dateFormat : 'auto';
+    const d = req.body?.defaults ?? {};
+    const options = listOptions();
+    const defaults = {
+      status: STATUSES.includes(d.status) ? d.status : 'todo',
+      priority: PRIORITIES.includes(d.priority) ? d.priority : 'medium',
+      category: options.category.some((c) => c.value === d.category && !c.archived) ? d.category : 'general',
+      assignee_id: d.assignee_id && db.prepare('SELECT id FROM users WHERE id = ? AND active = 1').get(Number(d.assignee_id)) ? Number(d.assignee_id) : null,
+    };
+    const headers = {};
+    if (p.parsed.kind === 'table') for (const [i, f] of Object.entries(mapping)) headers[f] = p.parsed.columns[Number(i)];
+    if (p.parsed.kind === 'table' && !Object.values(mapping).includes('title')) throw new HttpError(400, 'Choose which column holds the task title.', { field: 'mapping' });
+    const ctx = {
+      users: db.prepare('SELECT id, name, email, active FROM users').all().map((u) => ({ ...u, active: !!u.active })),
+      categories: options.category.filter((c) => !c.archived), dateFormat, defaults, headers,
+    };
+    const existing = new Set(db.prepare('SELECT title, due_date FROM tasks WHERE deleted_at IS NULL').all().map((t) => `${t.title.toLowerCase()}|${t.due_date ?? ''}`));
+    const seen = new Set();
+    return rowsFromParsed(p.parsed, mapping).map((row, index) => {
+      const r = normalizeRow(row, ctx);
+      const key = `${r.task.title.toLowerCase()}|${r.task.due_date ?? ''}`;
+      const duplicate = existing.has(key) ? 'existing' : seen.has(key) ? 'file' : null;
+      seen.add(key);
+      return { index, ...r, duplicate };
+    });
+  }
+
+  app.post('/api/import/preview', requireAuth, wrap((req, res) => {
+    const rows = buildImport(req, getPending(req));
+    const newOptions = [...new Map(rows.flatMap((r) => r.newOptions).map((o) => [`${o.kind}:${o.value}`, o])).values()];
+    res.json({
+      rows: rows.map(({ index, task, errors, warnings, duplicate }) => ({ index, task, errors, warnings, duplicate })),
+      summary: {
+        total: rows.length, valid: rows.filter((r) => !r.errors.length).length, invalid: rows.filter((r) => r.errors.length).length,
+        duplicates: rows.filter((r) => r.duplicate && !r.errors.length).length, warnings: rows.filter((r) => r.warnings.length).length, newOptions,
+      },
+    });
+  }));
+
+  app.post('/api/import/commit', requireAuth, wrap((req, res) => {
+    const p = getPending(req);
+    const skipDuplicates = req.body?.skipDuplicates !== false;
+    const rows = buildImport(req, p);
+    const toImport = rows.filter((r) => !r.errors.length && !(skipDuplicates && r.duplicate));
+    if (!toImport.length) throw new HttpError(400, 'There is nothing to import: every row has a problem or is a duplicate.');
+    // All or nothing: one transaction, every task validated by the same rules as the editor.
+    const ids = tx(db, () => {
+      for (const o of new Map(toImport.flatMap((r) => r.newOptions).map((o) => [`${o.kind}:${o.value}`, o])).values()) {
+        const made = ensureOption(o.kind, o.label, req.user.id);
+        for (const r of toImport) if (r.task.category === o.value) r.task.category = made.value;
+      }
+      return toImport.map((r) => {
+        const data = validateTask(r.task, { db });
+        checkTaskRules(db, { ...TASK_DEFAULTS, ...data });
+        const id = insertTask(db, data, req.user.id, { imported_from: p.filename });
+        if (data.assignee_id) notify([data.assignee_id], { taskId: id, kind: 'assigned', message: `${req.user.name} assigned you "${data.title}" (import)`, actorId: req.user.id });
+        return id;
+      });
+    });
+    pending.delete(String(req.body.token));
+    audit(req, 'import.tasks', null, { filename: p.filename, created: ids.length, skipped: rows.length - ids.length });
+    res.status(201).json({ created: ids.length, ids, skipped: rows.length - ids.length });
+  }));
+
+  // Sample files people can fill in.
+  const SAMPLE = {
+    header: ['Title', 'Status', 'Priority', 'Category', 'Department', 'Location', 'Start date', 'Due date', 'Due time', 'Assignee email', 'Labels', 'Checklist', 'Repeat', 'Reminder', 'Estimate', 'Description'],
+    rows: [
+      ['Renew office internet contract', 'To do', 'High', 'Finance', 'Admin', 'Head office', '', '2026-01-15', '10:00', '', 'contracts, vendors', '[ ] Compare offers; [ ] Get approval; [ ] Sign', 'Yearly', '1 week before', '2h', 'Current contract ends on 31 January.'],
+      ['Monthly fire alarm test', 'To do', 'Medium', 'Office', 'Facilities', 'All floors', '', '2026-01-05', '', '', 'safety', '', 'Monthly', '1 day before', '30m', ''],
+      ['Onboard new accountant', 'In progress', 'Urgent', 'HR', 'HR', '', '2026-01-02', '2026-01-06', '', '', 'onboarding', '[x] Contract signed; [ ] Laptop ready; [ ] Accounts created', '', '', '4h', 'Starts Monday.'],
+    ],
+  };
+  app.get('/api/import/sample.csv', requireAuth, (req, res) => {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="opsly-import-template.csv"');
+    res.send(`\ufeff${[SAMPLE.header, ...SAMPLE.rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n')}`);
+  });
+  app.get('/api/import/sample.xlsx', requireAuth, awrap(async (req, res) => {
+    res.setHeader('Content-Type', FORMATS.xlsx.mime);
+    res.setHeader('Content-Disposition', 'attachment; filename="opsly-import-template.xlsx"');
+    res.send(await writeXlsx({ sheetName: 'Tasks', header: SAMPLE.header, rows: SAMPLE.rows, widths: [34, 12, 10, 12, 14, 14, 12, 12, 9, 24, 20, 44, 10, 16, 9, 40] }));
   }));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

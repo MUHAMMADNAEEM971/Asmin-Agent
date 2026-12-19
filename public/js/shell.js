@@ -1,5 +1,6 @@
 // App layout: sidebar (laptop), bottom nav + FAB (mobile), quick add, theme, shortcuts.
-import { h, icon, avatar, PRIORITY_LABEL, CATEGORY_LABEL, RECURRENCE_LABEL, dueInfo } from './dom.js';
+import { h, icon, avatar, PRIORITY_LABEL, CATEGORY_LABEL, RECURRENCE_LABEL, dueInfo, fmtTime } from './dom.js';
+import { notificationBell } from './notifications.js';
 import { post } from './api.js';
 import { state, emit, isAdmin } from './state.js';
 import { parseQuickAdd } from './quickadd.js';
@@ -11,6 +12,7 @@ export const NAV = [
   { path: '/board', label: 'Board', icon: 'board' },
   { path: '/calendar', label: 'Calendar', icon: 'calendar' },
   { path: '/templates', label: 'Templates', icon: 'template' },
+  { path: '/import', label: 'Import & export', icon: 'upload' },
   { section: 'Admin' },
   { path: '/trash', label: 'Trash', icon: 'trash' },
   { path: '/users', label: 'People', icon: 'users', admin: true },
@@ -19,9 +21,9 @@ export const NAV = [
 ];
 
 // ---------- theme ----------
-export const currentThemePref = () => localStorage.getItem('asmin:theme') || 'system';
+export const currentThemePref = () => localStorage.getItem('opsly:theme') || 'system';
 export function applyTheme(pref) {
-  localStorage.setItem('asmin:theme', pref);
+  localStorage.setItem('opsly:theme', pref);
   const dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0e1020' : '#4338ca');
@@ -41,7 +43,7 @@ export function showShortcuts() {
       row(['G', 'B'], 'Go to Board'), row(['G', 'C'], 'Go to Calendar'), row(['Ctrl', 'S'], 'Save the open task'), row(['Esc'], 'Close panel'), row(['?'], 'Show this help'),
       h('hr', { style: 'border:0;border-top:1px solid var(--border);margin:4px 0' }),
       h('b', {}, 'Quick add tips'),
-      h('div', { class: 'small muted' }, 'Type "Pay internet bill friday !high #finance @sara every month". Asmin picks up the date, priority (!low !medium !high !urgent), category or label (#), person (@) and repeat.'),
+      h('div', { class: 'small muted' }, 'Type "Pay internet bill friday at 3pm !high #finance @sara every month". Opsly picks up the date, time, priority (!low !medium !high !urgent), category or label (#), person (@) and repeat (every day, every weekday, every 2 weeks, monthly, quarterly, yearly).'),
     ],
   });
 }
@@ -54,7 +56,7 @@ function quickAddUsers() {
 function previewChips(p) {
   const chips = [];
   const d = p.due_date && dueInfo(p.due_date, 'todo');
-  if (d) chips.push(h('span', { class: 'chip chip-brand' }, icon('calendar'), d.text.replace(' · overdue', '')));
+  if (d) chips.push(h('span', { class: 'chip chip-brand' }, icon('calendar'), d.text.replace(' · overdue', ''), p.due_time ? ` · ${fmtTime(p.due_time)}` : ''));
   if (p.priority) chips.push(h('span', { class: `chip ${['high', 'urgent'].includes(p.priority) ? 'chip-accent' : 'chip-brand'}` }, icon('flag'), PRIORITY_LABEL[p.priority]));
   if (p.category) chips.push(h('span', { class: 'chip chip-brand' }, CATEGORY_LABEL[p.category]));
   p.labels.forEach((l) => chips.push(h('span', { class: 'chip chip-brand' }, `#${l}`)));
@@ -65,7 +67,7 @@ function previewChips(p) {
 
 function toPayload(p) {
   const out = { title: p.title };
-  for (const k of ['due_date', 'priority', 'category', 'assignee_id', 'recurrence']) if (p[k]) out[k] = p[k];
+  for (const k of ['due_date', 'due_time', 'priority', 'category', 'assignee_id', 'recurrence']) if (p[k]) out[k] = p[k];
   if (p.labels.length) out.labels = p.labels;
   return out;
 }
@@ -89,7 +91,9 @@ export function quickAdd({ onMore, onCreated, inSheet = false }) {
     },
   });
   const sheetPreview = h('div', { class: 'qa-preview', 'aria-live': 'polite' });
-  function parsed() { return parseQuickAdd(input.value, { today: new Date(), users: quickAddUsers() }); }
+  function parsed() {
+    return parseQuickAdd(input.value, { today: new Date(), users: quickAddUsers(), categories: state.options.category.filter((c) => !c.archived).map((c) => c.value) });
+  }
   function update() {
     const chips = previewChips(parsed());
     preview.replaceChildren(...chips);
@@ -115,7 +119,7 @@ export function quickAdd({ onMore, onCreated, inSheet = false }) {
       input,
       el: h('div', { style: 'display:grid;gap:12px' },
         h('h2', {}, 'New task'), input, sheetPreview,
-        h('div', { class: 'small muted' }, 'Tip: add "tomorrow", "!high", "#it" or "@name" and Asmin fills it in.'),
+        h('div', { class: 'small muted' }, 'Tip: add "tomorrow", "!high", "#it" or "@name" and Opsly fills it in.'),
         h('div', { style: 'display:flex;gap:8px' },
           h('button', { class: 'btn btn-outline', type: 'button', style: 'flex:1', onclick: more }, 'More options'),
           h('button', { class: 'btn btn-primary', type: 'button', style: 'flex:1', 'data-testid': 'quickadd-submit', onclick: submit }, icon('plus'), 'Add task'))),
@@ -134,7 +138,7 @@ export function buildShell({ navigate, newTask, openTask }) {
     return a;
   };
   const sidebar = h('nav', { class: 'sidebar', 'aria-label': 'Main' },
-    h('a', { class: 'brand', href: '#/home' }, h('span', { class: 'brand-mark' }, icon('check')), 'Asmin'),
+    h('a', { class: 'brand', href: '#/home' }, h('span', { class: 'brand-mark' }, icon('check')), 'Opsly'),
     visible.map((n) => (n.section ? h('div', { class: 'nav-section' }, n.section) : navLink(n))),
     h('div', { class: 'sidebar-footer' }, avatar(state.me),
       h('div', { class: 'who' }, h('div', { class: 'small' }, h('b', {}, state.me.name)), h('div', { class: 'small muted' }, state.me.role)),
@@ -143,10 +147,11 @@ export function buildShell({ navigate, newTask, openTask }) {
   const qa = quickAdd({ onMore: (defaults, id) => (id ? openTask(id) : newTask(defaults)) });
   const pageTitle = h('div', { class: 'page-title' });
   const topbar = h('header', { class: 'topbar' },
-    h('a', { class: 'brand mobile-brand', href: '#/home', style: 'padding:0' }, h('span', { class: 'brand-mark' }, icon('check')), 'Asmin'),
+    h('a', { class: 'brand mobile-brand', href: '#/home', style: 'padding:0' }, h('span', { class: 'brand-mark' }, icon('check')), 'Opsly'),
     pageTitle,
     qa.el,
     h('div', { style: 'display:flex;gap:4px;margin-left:auto' },
+      notificationBell({ openTask }),
       h('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': 'Open search', title: 'Search (/)', onclick: () => focusSearch(navigate) }, icon('search')),
       h('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': 'Toggle dark mode', title: 'Toggle dark mode', onclick: toggleTheme }, icon('moon')),
       h('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': 'Keyboard shortcuts and help', title: 'Help (?)', onclick: showShortcuts }, icon('keyboard'))));

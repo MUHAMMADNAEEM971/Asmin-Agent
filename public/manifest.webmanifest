@@ -1,6 +1,6 @@
 {
-  "name": "Asmin Admin Tasks",
-  "short_name": "Asmin",
+  "name": "Opsly Admin Tasks",
+  "short_name": "Opsly",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f7fb",

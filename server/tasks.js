@@ -1,12 +1,27 @@
 // Task domain logic: validation, permissions, history, recurrence.
 import crypto from 'node:crypto';
+import { RECURRENCES, REMINDERS } from './db.js';
 
+export { RECURRENCES, REMINDERS };
 export const STATUSES = ['todo', 'in_progress', 'review', 'done'];
 export const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 export const CATEGORIES = ['general', 'it', 'hr', 'finance', 'office', 'security'];
-export const RECURRENCES = ['none', 'daily', 'weekly', 'monthly'];
-const EDITABLE = ['title', 'description', 'status', 'priority', 'category', 'due_date',
-  'assignee_id', 'labels', 'checklist', 'recurrence'];
+export const EDITABLE = ['title', 'description', 'status', 'priority', 'category', 'start_date', 'due_date', 'due_time',
+  'assignee_id', 'labels', 'checklist', 'recurrence', 'reminder', 'estimate_minutes', 'spent_minutes',
+  'department', 'location', 'blocked_by'];
+export const TASK_DEFAULTS = {
+  description: '', status: 'todo', priority: 'medium', category: 'general', start_date: null, due_date: null, due_time: null,
+  assignee_id: null, labels: [], checklist: [], recurrence: 'none', reminder: 'none', estimate_minutes: null, spent_minutes: 0,
+  department: '', location: '', blocked_by: null,
+};
+
+export const isValidTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+
+/** Is `value` a known category (built-in, or a custom one that is not archived)? */
+export function categoryExists(db, value) {
+  if (CATEGORIES.includes(value)) return true;
+  return !!(db && db.prepare("SELECT id FROM options WHERE kind = 'category' AND value = ? AND archived = 0").get(value));
+}
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
@@ -39,16 +54,51 @@ export function validateTask(input, { partial = false, db } = {}) {
     if (input.description.length > 5000) fail('description', 'Description must be 5000 characters or fewer.');
     out.description = input.description;
   }
-  for (const [key, list] of [['status', STATUSES], ['priority', PRIORITIES], ['category', CATEGORIES], ['recurrence', RECURRENCES]]) {
+  for (const [key, list] of [['status', STATUSES], ['priority', PRIORITIES], ['recurrence', RECURRENCES], ['reminder', REMINDERS]]) {
     if (has(key)) {
       if (!list.includes(input[key])) fail(key, `Invalid ${key}.`);
       out[key] = input[key];
     }
   }
-  if (has('due_date')) {
-    if (input.due_date === null || input.due_date === '') out.due_date = null;
-    else if (!isValidDate(input.due_date)) fail('due_date', 'Due date must be a valid date (YYYY-MM-DD).');
-    else out.due_date = input.due_date;
+  if (has('category')) {
+    const c = typeof input.category === 'string' ? input.category.trim() : '';
+    if (!c || !categoryExists(db, c)) fail('category', 'Choose a category from the list, or add it as a custom category first.');
+    out.category = c;
+  }
+  for (const [key, label] of [['start_date', 'Start date'], ['due_date', 'Due date']]) {
+    if (!has(key)) continue;
+    if (input[key] === null || input[key] === '') out[key] = null;
+    else if (!isValidDate(input[key])) fail(key, `${label} must be a valid date (YYYY-MM-DD).`);
+    else out[key] = input[key];
+  }
+  if (has('due_time')) {
+    if (input.due_time === null || input.due_time === '') out.due_time = null;
+    else if (!isValidTime(input.due_time)) fail('due_time', 'Time must be HH:MM (24-hour), e.g. 14:30.');
+    else out.due_time = input.due_time;
+  }
+  for (const [key, label, max] of [['estimate_minutes', 'Estimate', 100000], ['spent_minutes', 'Time spent', 1000000]]) {
+    if (!has(key)) continue;
+    if (input[key] === null || input[key] === '') { out[key] = key === 'spent_minutes' ? 0 : null; continue; }
+    const n = Number(input[key]);
+    if (!Number.isInteger(n) || n < 0 || n > max) fail(key, `${label} must be a whole number of minutes between 0 and ${max}.`);
+    out[key] = key === 'estimate_minutes' && n === 0 ? null : n;
+  }
+  for (const [key, label] of [['department', 'Department'], ['location', 'Location']]) {
+    if (!has(key)) continue;
+    if (input[key] === null) { out[key] = ''; continue; }
+    if (typeof input[key] !== 'string') fail(key, `${label} must be text.`);
+    const v = input[key].replace(/\s+/g, ' ').trim();
+    if (v.length > 60) fail(key, `${label} must be 60 characters or fewer.`);
+    out[key] = v;
+  }
+  if (has('blocked_by')) {
+    if (input.blocked_by === null || input.blocked_by === '') out.blocked_by = null;
+    else {
+      const id = Number(input.blocked_by);
+      const t = Number.isInteger(id) && db?.prepare('SELECT id FROM tasks WHERE id = ? AND deleted_at IS NULL').get(id);
+      if (!t) fail('blocked_by', 'The task this depends on was not found (it may be in the trash).');
+      out.blocked_by = id;
+    }
   }
   if (has('assignee_id')) {
     if (input.assignee_id === null || input.assignee_id === '') out.assignee_id = null;
@@ -80,6 +130,33 @@ export function validateTask(input, { partial = false, db } = {}) {
   return out;
 }
 
+/**
+ * Checks that need the whole task after a change: date order, dependency cycles,
+ * and "cannot finish before the task it depends on".
+ */
+export function checkTaskRules(db, merged, id = null) {
+  const fail = (field, msg) => { throw new HttpError(400, msg, { field }); };
+  if (merged.start_date && merged.due_date && merged.start_date > merged.due_date) {
+    fail('start_date', 'Start date must be on or before the due date.');
+  }
+  if (merged.due_time && !merged.due_date) fail('due_time', 'Set a due date before setting a time.');
+  if (merged.blocked_by) {
+    if (id && merged.blocked_by === id) fail('blocked_by', 'A task cannot depend on itself.');
+    // Walk the chain: A depends on B depends on ... must never come back to this task.
+    let cur = merged.blocked_by;
+    for (let i = 0; i < 100 && cur; i += 1) {
+      const row = db.prepare('SELECT id, blocked_by FROM tasks WHERE id = ?').get(cur);
+      if (!row) break;
+      if (id && row.blocked_by === id) fail('blocked_by', 'That would create a loop: the other task already depends on this one.');
+      cur = row.blocked_by;
+    }
+    if (merged.status === 'done') {
+      const b = db.prepare('SELECT id, title, status, deleted_at FROM tasks WHERE id = ?').get(merged.blocked_by);
+      if (b && b.status !== 'done' && !b.deleted_at) fail('status', `Finish "${b.title}" first: this task depends on it.`);
+    }
+  }
+}
+
 export function rowToTask(row) {
   if (!row) return null;
   return {
@@ -105,20 +182,16 @@ export function addHistory(db, taskId, userId, action, changes = {}) {
 const toDb = (k, v) => (k === 'labels' || k === 'checklist' ? JSON.stringify(v) : v);
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-export function insertTask(db, data, userId) {
+export function insertTask(db, data, userId, historyExtra = {}) {
   const now = Date.now();
-  const t = {
-    description: '', status: 'todo', priority: 'medium', category: 'general', due_date: null,
-    assignee_id: null, labels: [], checklist: [], recurrence: 'none', ...data,
-  };
-  const r = db.prepare(`INSERT INTO tasks (title, description, status, priority, category, due_date,
-      assignee_id, created_by, labels, checklist, recurrence, created_at, updated_at, completed_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-    t.title, t.description, t.status, t.priority, t.category, t.due_date, t.assignee_id, userId,
-    JSON.stringify(t.labels), JSON.stringify(t.checklist), t.recurrence, now, now, t.status === 'done' ? now : null,
+  const t = { ...TASK_DEFAULTS, ...data };
+  const cols = ['title', ...EDITABLE.filter((k) => k !== 'title')];
+  const r = db.prepare(`INSERT INTO tasks (${cols.join(', ')}, created_by, created_at, updated_at, completed_at)
+      VALUES (${cols.map(() => '?').join(',')},?,?,?,?)`).run(
+    ...cols.map((k) => toDb(k, t[k])), userId, now, now, t.status === 'done' ? now : null,
   );
   const id = Number(r.lastInsertRowid);
-  addHistory(db, id, userId, 'created', { ...t });
+  addHistory(db, id, userId, 'created', { ...t, ...historyExtra });
   return id;
 }
 
@@ -146,11 +219,17 @@ export function applyUpdate(db, current, patch, userId, action = 'updated') {
   const updated = rowToTask(db.prepare('SELECT * FROM tasks WHERE id = ?').get(current.id));
   // Recurring task: completing it creates the next one, exactly once.
   if (changes.status && updated.status === 'done' && updated.recurrence !== 'none' && !updated.spawned_next_id) {
+    const nextDueDate = nextDue(updated.due_date, updated.recurrence);
+    let nextStart = null;
+    if (updated.start_date && isValidDate(updated.due_date)) {
+      const span = (Date.parse(`${updated.due_date}T00:00:00Z`) - Date.parse(`${updated.start_date}T00:00:00Z`)) / 86400000;
+      nextStart = new Date(Date.parse(`${nextDueDate}T00:00:00Z`) - span * 86400000).toISOString().slice(0, 10);
+    }
+    const copy = Object.fromEntries(EDITABLE.map((k) => [k, updated[k]]));
     spawnedId = insertTask(db, {
-      title: updated.title, description: updated.description, priority: updated.priority,
-      category: updated.category, assignee_id: updated.assignee_id, labels: updated.labels,
-      checklist: updated.checklist.map((c) => ({ ...c, done: false })), recurrence: updated.recurrence,
-      due_date: nextDue(updated.due_date, updated.recurrence),
+      ...copy, status: 'todo', spent_minutes: 0, blocked_by: null,
+      checklist: updated.checklist.map((c) => ({ ...c, done: false })),
+      due_date: nextDueDate, start_date: nextStart,
     }, userId);
     addHistory(db, spawnedId, userId, 'recurred', { from_task: updated.id });
     db.prepare('UPDATE tasks SET spawned_next_id = ? WHERE id = ?').run(spawnedId, updated.id);
@@ -163,13 +242,20 @@ export function applyUpdate(db, current, patch, userId, action = 'updated') {
 export function nextDue(due, recurrence, todayStr = new Date().toISOString().slice(0, 10)) {
   const base = isValidDate(due) ? due : todayStr;
   const [y, m, d] = base.split('-').map(Number);
+  const addMonths = (n) => {
+    const lastDay = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 1 + n, Math.min(d, lastDay)));
+  };
   let next;
   if (recurrence === 'daily') next = new Date(Date.UTC(y, m - 1, d + 1));
-  else if (recurrence === 'weekly') next = new Date(Date.UTC(y, m - 1, d + 7));
-  else {
-    const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-    next = new Date(Date.UTC(y, m, Math.min(d, lastDay)));
-  }
+  else if (recurrence === 'weekdays') {
+    next = new Date(Date.UTC(y, m - 1, d + 1));
+    while ([0, 6].includes(next.getUTCDay())) next.setUTCDate(next.getUTCDate() + 1);
+  } else if (recurrence === 'weekly') next = new Date(Date.UTC(y, m - 1, d + 7));
+  else if (recurrence === 'biweekly') next = new Date(Date.UTC(y, m - 1, d + 14));
+  else if (recurrence === 'quarterly') next = addMonths(3);
+  else if (recurrence === 'yearly') next = addMonths(12);
+  else next = addMonths(1);
   return next.toISOString().slice(0, 10);
 }
 

@@ -3,6 +3,7 @@ import { get, post, patch } from '../api.js';
 import { state, setUsers } from '../state.js';
 import { modal, confirmDialog, toast, toastError, setFieldError, field, fieldId } from '../ui.js';
 import { loading } from '../components.js';
+import { passwordRules, generatePassword } from '../password.js';
 
 const ROLE_HELP = {
   admin: 'Full control: people, security, audit log, permanent delete.',
@@ -61,18 +62,25 @@ export default {
   },
 };
 
-function passwordField(name = 'password') {
-  const input = h('input', { class: 'input', name, type: 'text', autocomplete: 'new-password', minlength: 10 });
-  const gen = h('button', {
-    class: 'btn btn-sm btn-ghost', type: 'button',
-    onclick: () => {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-      const bytes = crypto.getRandomValues(new Uint8Array(14));
-      input.value = `${[...bytes].map((b) => chars[b % chars.length]).join('')}7`;
+function passwordField(getEmail = () => '') {
+  // Filled with a strong password straight away, so "Add person" works first time.
+  const input = h('input', { class: 'input', name: 'password', type: 'text', autocomplete: 'off', spellcheck: 'false', minlength: 10, maxlength: 128, value: generatePassword(), 'data-testid': 'temp-password' });
+  const rules = passwordRules(input, getEmail);
+  const gen = h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => { input.value = generatePassword(); rules.update(); setFieldError(input, null); } }, icon('repeat'), 'New');
+  const copy = h('button', {
+    class: 'btn btn-sm btn-outline', type: 'button',
+    onclick: async () => {
+      try { await navigator.clipboard.writeText(input.value); toast('Password copied. Share it privately.', { type: 'success' }); }
+      catch { input.select(); toast('Select the password and copy it.'); }
     },
-  }, 'Generate');
-  return { input, el: h('div', { class: 'field' }, h('label', { for: fieldId(input) }, 'Temporary password'), h('div', { class: 'input-group' }, input, gen),
-    h('div', { class: 'field-hint' }, 'At least 10 characters with letters and numbers. Share it privately.')) };
+  }, icon('copy'), 'Copy');
+  return {
+    input, rules,
+    el: h('div', { class: 'field' }, h('label', { for: fieldId(input) }, 'Temporary password'),
+      h('div', { class: 'pw-row' }, input, gen, copy),
+      h('div', { class: 'field-hint' }, 'A strong password is filled in for you. You can also type your own. They can change it in Settings after signing in.'),
+      rules.el),
+  };
 }
 
 function addUser(onDone) {
@@ -81,12 +89,16 @@ function addUser(onDone) {
   const role = h('select', { class: 'select', name: 'role' }, ['member', 'manager', 'admin'].map((r) => h('option', { value: r }, r[0].toUpperCase() + r.slice(1))));
   const hint = h('div', { class: 'field-hint' }, ROLE_HELP.member);
   role.addEventListener('change', () => { hint.textContent = ROLE_HELP[role.value]; });
-  const pw = passwordField();
+  const pw = passwordField(() => email.value);
+  email.addEventListener('input', () => pw.rules.update());
   const inputs = { name, email, password: pw.input, role };
   const btn = h('button', {
     class: 'btn btn-primary', type: 'button',
     onclick: async () => {
       Object.values(inputs).forEach((i) => setFieldError(i, null));
+      if (!name.value.trim()) { setFieldError(name, 'Enter their full name.'); name.focus(); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { setFieldError(email, 'Enter a valid email address, e.g. sara@company.com'); email.focus(); return; }
+      if (!pw.rules.isValid()) { setFieldError(pw.input, 'The password does not meet the rules below yet. Press "New" for a strong one.'); pw.input.focus(); return; }
       btn.disabled = true;
       try {
         await post('/users', { name: name.value, email: email.value, role: role.value, password: pw.input.value });
@@ -113,11 +125,12 @@ function addUser(onDone) {
 }
 
 function resetPassword(u) {
-  const pw = passwordField();
+  const pw = passwordField(() => u.email);
   const btn = h('button', {
     class: 'btn btn-primary', type: 'button',
     onclick: async () => {
       setFieldError(pw.input, null);
+      if (!pw.rules.isValid()) { setFieldError(pw.input, 'The password does not meet the rules below yet.'); return; }
       try {
         await post(`/users/${u.id}/reset-password`, { password: pw.input.value });
         m.close();

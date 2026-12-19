@@ -1,14 +1,36 @@
 // Task editor drawer: details, checklist, comments, full history with restore.
 // Data-loss protection: local draft autosave, unsaved-changes guard, conflict detection.
-import { h, icon, clear, avatar, localDateStr, addDays, fmtDateTime, timeAgo, debounce,
-  STATUS_LABEL, PRIORITY_LABEL, CATEGORY_LABEL, RECURRENCE_LABEL } from './dom.js';
+import { h, icon, clear, avatar, localDateStr, addDays, fmtDateTime, timeAgo, debounce, fmtMinutes, fmtTime,
+  STATUS_LABEL, PRIORITY_LABEL, CATEGORY_LABEL, RECURRENCE_LABEL, REMINDER_LABEL, ESTIMATES, catLabel } from './dom.js';
 import { get, post, patch } from './api.js';
-import { state, store, emit } from './state.js';
-import { toast, toastError, modal, confirmDialog, setFieldError } from './ui.js';
-import { moveToTrash, restoreTask } from './actions.js';
+import { state, store, emit, setOptions, optionChoices } from './state.js';
+import { toast, toastError, modal, confirmDialog, setFieldError, popupMenu, field } from './ui.js';
+import { moveToTrash, restoreTask, duplicateTask } from './actions.js';
 
-const FIELDS = ['title', 'description', 'status', 'priority', 'category', 'due_date', 'assignee_id', 'labels', 'checklist', 'recurrence'];
-const EMPTY = { title: '', description: '', status: 'todo', priority: 'medium', category: 'general', due_date: null, assignee_id: null, labels: [], checklist: [], recurrence: 'none' };
+const FIELDS = ['title', 'description', 'status', 'priority', 'category', 'start_date', 'due_date', 'due_time', 'assignee_id', 'labels', 'checklist',
+  'recurrence', 'reminder', 'estimate_minutes', 'spent_minutes', 'department', 'location', 'blocked_by'];
+const EMPTY = {
+  title: '', description: '', status: 'todo', priority: 'medium', category: 'general', start_date: null, due_date: null, due_time: null,
+  assignee_id: null, labels: [], checklist: [], recurrence: 'none', reminder: 'none', estimate_minutes: null, spent_minutes: 0,
+  department: '', location: '', blocked_by: null,
+};
+
+/** "2h 30m", "90m", "1.5h", "1d" (8h), "45" (minutes) -> minutes, or null. */
+export function parseDuration(text) {
+  const s = String(text ?? '').trim().toLowerCase();
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  const hm = /^(\d{1,3}):(\d{2})$/.exec(s);
+  if (hm) return Number(hm[1]) * 60 + Number(hm[2]);
+  let total = 0;
+  let found = false;
+  for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s*(w|d|h|m)[a-z]*/g)) {
+    found = true;
+    const n = Number(m[1]);
+    total += m[2] === 'w' ? n * 2400 : m[2] === 'd' ? n * 480 : m[2] === 'h' ? n * 60 : n;
+  }
+  return found ? Math.round(total) : null;
+}
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const pick = (t) => Object.fromEntries(FIELDS.map((f) => [f, structuredClone(t[f] ?? EMPTY[f])]));
 
@@ -29,6 +51,46 @@ export async function closeEditor({ force = false } = {}) {
   current?.destroy();
   current = null;
   return true;
+}
+
+function saveAsTemplate(task) {
+  const name = h('input', { class: 'input', name: 'name', value: task.title.slice(0, 80), maxlength: 80, autofocus: true });
+  const subject = h('input', { class: 'input', name: 'subjectLabel', maxlength: 60, placeholder: 'e.g. Employee name (leave empty if not needed)' });
+  const days = h('input', { class: 'input', name: 'dueInDays', type: 'number', min: 0, max: 365, placeholder: 'e.g. 5' });
+  if (task.due_date) {
+    const diff = Math.round((new Date(`${task.due_date}T00:00:00`) - new Date(`${(task.start_date || localDateStr(new Date(task.created_at)))}T00:00:00`)) / 86400000);
+    if (diff >= 0 && diff <= 365) days.value = String(diff);
+  }
+  const btn = h('button', {
+    class: 'btn btn-primary', type: 'button',
+    onclick: async () => {
+      [name, subject, days].forEach((i) => setFieldError(i, null));
+      btn.disabled = true;
+      try {
+        const t = await post('/templates', {
+          name: name.value, titlePrefix: name.value, subjectLabel: subject.value.trim() || null, dueInDays: days.value === '' ? null : Number(days.value),
+          description: task.description, category: task.category, priority: task.priority, recurrence: task.recurrence, reminder: task.reminder,
+          labels: task.labels, checklist: task.checklist.map((c) => c.text), estimate_minutes: task.estimate_minutes, department: task.department,
+        });
+        m.close();
+        toast(`Template "${t.name}" saved. Find it under Templates → Your templates.`, { type: 'success' });
+      } catch (err) {
+        btn.disabled = false;
+        const target = { name, subjectLabel: subject, dueInDays: days }[err.data?.field];
+        if (target) setFieldError(target, err.message); else toastError(err);
+      }
+    },
+  }, 'Save template');
+  const m = modal({
+    title: 'Save as template', label: 'save-template',
+    body: [
+      h('p', { class: 'muted small', style: 'margin:0' }, 'Reuse this task\'s checklist, priority, category and settings with one click later.'),
+      field('Template name', name),
+      field('Ask for (optional)', subject, h('div', { class: 'field-hint' }, 'When used, the answer is added to the title, e.g. "Onboard: Sara Khan".')),
+      field('Due after (days)', days),
+    ],
+    footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), btn],
+  });
 }
 
 function unsavedChoice() {
@@ -70,6 +132,7 @@ function createEditor(id, defaults, onNavigate) {
   let saving = false;
   let destroyed = false;
   let focusedTitleOnce = false; // only auto-focus the title when the panel first opens
+  const dependencyCache = new Map();
 
   const overlay = h('div', { class: 'overlay', onclick: () => requestClose() });
   const titleEl = h('div', { class: 'grow muted small' }, id ? `Task #${id}` : 'New task');
@@ -196,22 +259,40 @@ function createEditor(id, defaults, onNavigate) {
   function renderDetails(panel, ro) {
     const dueInput = h('input', {
       class: 'input', type: 'date', id: 'f-due', name: 'due_date', value: values.due_date ?? '', disabled: ro,
-      onchange: (e) => { values.due_date = e.target.value || null; changed(); },
+      onchange: (e) => { values.due_date = e.target.value || null; if (!values.due_date) values.due_time = null; changed(); refreshSchedule(); },
     });
-    const setDue = (v) => { values.due_date = v; dueInput.value = v ?? ''; changed(); };
+    const setDue = (v) => { values.due_date = v; dueInput.value = v ?? ''; if (!v) values.due_time = null; changed(); refreshSchedule(); };
     const nextMonday = addDays(localDateStr(), ((8 - new Date().getDay()) % 7) || 7);
     const activeUsers = state.users.filter((u) => u.active || u.id === values.assignee_id);
+    const scheduleHost = h('div', { class: 'form-grid full' });
+
+    function refreshSchedule() {
+      const noDue = !values.due_date;
+      scheduleHost.replaceChildren(
+        h('div', { class: 'field' }, h('label', { for: 'f-due_time' }, 'Due time'),
+          h('input', {
+            class: 'input', type: 'time', id: 'f-due_time', name: 'due_time', value: values.due_time ?? '', disabled: ro || noDue, step: 300,
+            onchange: (e) => { values.due_time = e.target.value || null; changed(); },
+          }),
+          noDue ? h('div', { class: 'field-hint' }, 'Set a due date first.') : null),
+        h('div', { class: 'field' }, h('label', { for: 'f-start' }, 'Start date'),
+          h('input', {
+            class: 'input', type: 'date', id: 'f-start', name: 'start_date', value: values.start_date ?? '', disabled: ro, max: values.due_date ?? undefined,
+            onchange: (e) => { values.start_date = e.target.value || null; setFieldError(e.target, null); changed(); },
+          })),
+        select('recurrence', 'Repeat', Object.keys(RECURRENCE_LABEL), RECURRENCE_LABEL, ro),
+        h('div', { class: 'field' }, h('label', { for: 'f-reminder' }, 'Reminder'),
+          h('select', {
+            class: 'select', id: 'f-reminder', name: 'reminder', disabled: ro || noDue,
+            onchange: (e) => { values.reminder = e.target.value; changed(); },
+          }, Object.entries(REMINDER_LABEL).map(([v, l]) => h('option', { value: v, selected: values.reminder === v }, l))),
+          h('div', { class: 'field-hint' }, noDue ? 'Reminders need a due date.' : 'Shown in the bell for the assignee.')));
+    }
+    refreshSchedule();
 
     panel.append(h('div', { class: 'form-grid' },
       select('status', 'Status', Object.keys(STATUS_LABEL), STATUS_LABEL, ro),
       select('priority', 'Priority', Object.keys(PRIORITY_LABEL), PRIORITY_LABEL, ro),
-      h('div', { class: 'field' },
-        h('label', { for: 'f-due' }, 'Due date'), dueInput,
-        ro ? null : h('div', { class: 'quick-dates' },
-          h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(localDateStr()) }, 'Today'),
-          h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(addDays(localDateStr(), 1)) }, 'Tomorrow'),
-          h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(nextMonday) }, 'Next week'),
-          values.due_date ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => setDue(null) }, 'Clear') : null)),
       h('div', { class: 'field' },
         h('label', { for: 'f-assignee_id' }, 'Assignee'),
         h('select', {
@@ -222,8 +303,23 @@ function createEditor(id, defaults, onNavigate) {
         activeUsers.map((u) => h('option', { value: u.id, selected: values.assignee_id === u.id }, `${u.name}${u.id === state.me.id ? ' (me)' : ''}${u.active ? '' : ' (deactivated)'}`))),
         ro || values.assignee_id === state.me.id ? null
           : h('div', { class: 'quick-dates' }, h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => { values.assignee_id = state.me.id; render(); changed(); } }, 'Assign to me'))),
-      select('category', 'Category', Object.keys(CATEGORY_LABEL), CATEGORY_LABEL, ro),
-      select('recurrence', 'Repeat', Object.keys(RECURRENCE_LABEL), RECURRENCE_LABEL, ro),
+      optionSelect('category', 'Category', ro),
+      h('div', { class: 'section-title full form-section' }, h('span', { class: 'label' }, icon('calendar'), 'Schedule')),
+      h('div', { class: 'field full' },
+        h('label', { for: 'f-due' }, 'Due date'), dueInput,
+        ro ? null : h('div', { class: 'quick-dates' },
+          h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(localDateStr()) }, 'Today'),
+          h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(addDays(localDateStr(), 1)) }, 'Tomorrow'),
+          h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(nextMonday) }, 'Next week'),
+          h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(addDays(localDateStr(), 30)) }, 'In a month'),
+          values.due_date ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => setDue(null) }, 'Clear') : null)),
+      scheduleHost,
+      h('div', { class: 'section-title full form-section' }, h('span', { class: 'label' }, icon('building'), 'Where & effort')),
+      optionSelect('department', 'Department', ro),
+      optionSelect('location', 'Location', ro),
+      durationSelect('estimate_minutes', 'Estimate', ro),
+      timeSpentField(ro),
+      dependencyField(ro),
       h('div', { class: 'field full' }, h('label', { for: 'f-labels' }, 'Labels'), labelInput(ro)),
       h('div', { class: 'field full' },
         h('label', { for: 'f-description' }, 'Description'),
@@ -233,6 +329,145 @@ function createEditor(id, defaults, onNavigate) {
           oninput: (e) => { values.description = e.target.value; changed(); },
         }, values.description)),
       h('div', { class: 'field full' }, checklistEditor(ro))));
+  }
+
+  // Dropdown from an admin-managed list, with "Add new…" for a custom value (saved for everyone to reuse).
+  function optionSelect(name, label, ro) {
+    const kind = name;
+    const wrap = h('div', { class: 'field' });
+    const draw = () => {
+      const choices = optionChoices(kind, values[name]);
+      const known = choices.some((o) => o.value === values[name]);
+      const sel = h('select', {
+        class: 'select', id: `f-${name}`, name, disabled: ro,
+        onchange: (e) => {
+          if (e.target.value === '__add__') { addMode(); return; }
+          values[name] = e.target.value; changed();
+        },
+      },
+      kind === 'category' ? null : h('option', { value: '', selected: !values[name] }, `No ${label.toLowerCase()}`),
+      choices.map((o) => h('option', { value: o.value, selected: values[name] === o.value }, o.label)),
+      !known && values[name] ? h('option', { value: values[name], selected: true }, kind === 'category' ? catLabel(values[name]) : values[name]) : null,
+      ro ? null : h('option', { value: '__add__' }, `＋ Add new ${label.toLowerCase()}…`));
+      wrap.replaceChildren(h('label', { for: `f-${name}` }, label), sel);
+    };
+    const addMode = () => {
+      const input = h('input', { class: 'input', id: `f-${name}`, name: `${name}-new`, maxlength: 40, placeholder: `New ${label.toLowerCase()} name`, autocomplete: 'off' });
+      const save = async () => {
+        const v = input.value.trim();
+        if (!v) { setFieldError(input, 'Type a name first.'); input.focus(); return; }
+        try {
+          const r = await post('/options', { kind, label: v });
+          setOptions(await get('/options'));
+          values[name] = kind === 'category' ? r.value : r.label;
+          changed(); draw();
+          toast(`"${r.label}" added to ${label.toLowerCase()} list`, { type: 'success' });
+        } catch (err) { setFieldError(input, err.message); }
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); draw(); } });
+      wrap.replaceChildren(h('label', { for: `f-${name}` }, `New ${label.toLowerCase()}`),
+        h('div', { class: 'inline-add' }, input,
+          h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: save }, 'Add'),
+          h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: draw }, 'Cancel')));
+      setTimeout(() => input.focus(), 0);
+    };
+    draw();
+    return wrap;
+  }
+
+  function durationSelect(name, label, ro) {
+    const wrap = h('div', { class: 'field' });
+    const draw = () => {
+      const v = values[name];
+      const inList = v === null || ESTIMATES.includes(v);
+      wrap.replaceChildren(h('label', { for: `f-${name}` }, label), h('select', {
+        class: 'select', id: `f-${name}`, name, disabled: ro,
+        onchange: (e) => {
+          if (e.target.value === '__custom__') { customMode(); return; }
+          values[name] = e.target.value ? Number(e.target.value) : null; changed();
+        },
+      },
+      h('option', { value: '', selected: v === null }, 'Not set'),
+      ESTIMATES.map((m) => h('option', { value: m, selected: v === m }, fmtMinutes(m))),
+      !inList ? h('option', { value: v, selected: true }, fmtMinutes(v)) : null,
+      ro ? null : h('option', { value: '__custom__' }, 'Custom…')));
+    };
+    const customMode = () => {
+      const input = h('input', { class: 'input', id: `f-${name}`, name: `${name}-custom`, placeholder: 'e.g. 2h 30m, 90m, 1.5h, 3d', autocomplete: 'off' });
+      const ok = () => {
+        const m = parseDuration(input.value);
+        if (m === null || m > 100000) { setFieldError(input, 'Try 2h 30m, 90m or 1.5h.'); input.focus(); return; }
+        values[name] = m || null; changed(); draw();
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); draw(); } });
+      wrap.replaceChildren(h('label', { for: `f-${name}` }, `${label} (custom)`),
+        h('div', { class: 'inline-add' }, input, h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: ok }, 'Set'),
+          h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: draw }, 'Cancel')));
+      setTimeout(() => input.focus(), 0);
+    };
+    draw();
+    return wrap;
+  }
+
+  function timeSpentField(ro) {
+    const wrap = h('div', { class: 'field' });
+    const draw = () => {
+      const est = values.estimate_minutes;
+      const spent = values.spent_minutes || 0;
+      const add = (m) => { values.spent_minutes = Math.max(0, spent + m); changed(); draw(); };
+      wrap.replaceChildren(
+        h('label', { for: 'f-spent' }, 'Time spent'),
+        h('div', { class: 'inline-add' },
+          h('input', {
+            class: 'input', id: 'f-spent', name: 'spent_minutes', value: spent ? fmtMinutes(spent) : '', placeholder: '0m', disabled: ro, autocomplete: 'off',
+            onchange: (e) => {
+              const m = e.target.value.trim() ? parseDuration(e.target.value) : 0;
+              if (m === null) { setFieldError(e.target, 'Try 1h 15m or 45m.'); return; }
+              setFieldError(e.target, null); values.spent_minutes = m; changed(); draw();
+            },
+          }),
+          ro ? null : h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => add(15), 'aria-label': 'Add 15 minutes' }, '+15m'),
+          ro ? null : h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => add(60), 'aria-label': 'Add 1 hour' }, '+1h')),
+        est ? h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Time spent compared with estimate', 'aria-valuenow': spent, 'aria-valuemax': est },
+          h('span', { class: spent > est ? 'over' : '', style: `width:${Math.min(100, (spent / est) * 100)}%` })) : null,
+        est ? h('div', { class: 'field-hint' }, spent > est ? `${fmtMinutes(spent - est)} over the estimate` : `${fmtMinutes(est - spent) || '0m'} left of ${fmtMinutes(est)}`) : null);
+    };
+    draw();
+    return wrap;
+  }
+
+  function dependencyField(ro) {
+    const wrap = h('div', { class: 'field full' });
+    const draw = (open = null) => {
+      const cur = values.blocked_by;
+      const list = (open ?? []).filter((t) => t.id !== id);
+      const curTask = list.find((t) => t.id === cur) ?? (cur ? dependencyCache.get(cur) : null);
+      const sel = h('select', {
+        class: 'select', id: 'f-blocked_by', name: 'blocked_by', disabled: ro,
+        onfocus: open ? null : () => loadOpen(),
+        onchange: (e) => { values.blocked_by = e.target.value ? Number(e.target.value) : null; setFieldError(e.target, null); changed(); draw(open); },
+      },
+      h('option', { value: '', selected: !cur }, 'Not waiting on another task'),
+      curTask && !list.some((t) => t.id === cur) ? h('option', { value: cur, selected: true }, `#${cur} ${curTask.title}`) : null,
+      list.map((t) => h('option', { value: t.id, selected: t.id === cur }, `#${t.id} ${t.title}${t.status === 'done' ? ' (done)' : ''}`)));
+      wrap.replaceChildren(h('label', { for: 'f-blocked_by' }, 'Waiting on (dependency)'), sel,
+        curTask && curTask.status !== 'done'
+          ? h('div', { class: 'field-hint dep-hint' }, icon('link'), `This task can't be marked done until "${curTask.title}" is done.`)
+          : h('div', { class: 'field-hint' }, 'Pick a task that must be finished first.'));
+    };
+    const loadOpen = async () => {
+      try {
+        const list = await get('/tasks?sort=due&limit=300');
+        list.forEach((t) => dependencyCache.set(t.id, t));
+        draw(list);
+        wrap.querySelector('select')?.focus();
+      } catch (err) { toastError(err); }
+    };
+    if (values.blocked_by && !dependencyCache.has(values.blocked_by)) {
+      get(`/tasks/${values.blocked_by}`).then((d) => { dependencyCache.set(d.task.id, d.task); draw(); }).catch(() => draw());
+    }
+    draw();
+    return wrap;
   }
 
   function labelInput(ro) {
@@ -332,15 +567,23 @@ function createEditor(id, defaults, onNavigate) {
       if (v === null || v === undefined || v === '') return '—';
       if (k === 'status') return STATUS_LABEL[v];
       if (k === 'priority') return PRIORITY_LABEL[v];
-      if (k === 'category') return CATEGORY_LABEL[v];
-      if (k === 'recurrence') return RECURRENCE_LABEL[v];
+      if (k === 'category') return catLabel(v);
+      if (k === 'recurrence') return RECURRENCE_LABEL[v] ?? v;
+      if (k === 'reminder') return REMINDER_LABEL[v] ?? v;
+      if (k === 'estimate_minutes' || k === 'spent_minutes') return fmtMinutes(v) || '—';
+      if (k === 'due_time') return fmtTime(v);
+      if (k === 'blocked_by') return `#${v}`;
       if (k === 'assignee_id') return state.usersById[v]?.name ?? `User ${v}`;
       if (k === 'labels') return v.length ? v.map((l) => `#${l}`).join(' ') : '—';
       if (k === 'checklist') return `${v.filter((c) => c.done).length}/${v.length} done`;
       if (k === 'description') return v.length > 60 ? `${v.slice(0, 60)}…` : v;
       return String(v);
     };
-    const NAMES = { title: 'Title', description: 'Description', status: 'Status', priority: 'Priority', category: 'Category', due_date: 'Due date', assignee_id: 'Assignee', labels: 'Labels', checklist: 'Checklist', recurrence: 'Repeat' };
+    const NAMES = {
+      title: 'Title', description: 'Description', status: 'Status', priority: 'Priority', category: 'Category', due_date: 'Due date', assignee_id: 'Assignee',
+      labels: 'Labels', checklist: 'Checklist', recurrence: 'Repeat', start_date: 'Start date', due_time: 'Due time', reminder: 'Reminder',
+      estimate_minutes: 'Estimate', spent_minutes: 'Time spent', department: 'Department', location: 'Location', blocked_by: 'Waiting on',
+    };
     const verbs = { created: 'created this task', updated: 'made changes', reverted: 'restored an earlier version', deleted: 'moved it to trash', restored: 'restored it from trash', recurred: 'created it as the next repeat' };
     const diffs = (hst.action === 'updated' || hst.action === 'reverted')
       ? Object.entries(hst.changes).map(([k, [a, b]]) => h('div', { class: 'diff' }, `${NAMES[k] ?? k}: `, h('del', {}, fmt(k, a)), ' → ', h('ins', {}, fmt(k, b))))
@@ -383,6 +626,15 @@ function createEditor(id, defaults, onNavigate) {
         h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => requestClose() }, 'Cancel'),
         h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'save-task', onclick: () => save() }, icon('plus'), 'Create task'));
       return;
+    }
+    if (!task.deleted_at) {
+      foot.append(h('button', {
+        class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': 'More task actions', 'data-testid': 'task-more',
+        onclick: (e) => popupMenu(e.currentTarget, [
+          { label: 'Duplicate task', icon: 'copy', onClick: async () => { const t = await duplicateTask(task); if (t) onNavigate(t.id); } },
+          { label: 'Save as template', icon: 'template', onClick: () => saveAsTemplate(task) },
+        ]),
+      }, icon('more')));
     }
     if (task.can?.delete && !task.deleted_at) {
       foot.append(h('button', {

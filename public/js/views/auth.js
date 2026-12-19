@@ -1,11 +1,12 @@
 // Sign-in and first-run setup screens.
+import { passwordRules } from '../password.js';
 import { h, icon } from '../dom.js';
 import { post } from '../api.js';
 import { setFieldError } from '../ui.js';
 
 function brandSide() {
   return h('aside', { class: 'auth-side' },
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('check')), 'Asmin'),
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('check')), 'Opsly'),
     h('div', {},
       h('h1', {}, 'Run every admin task in one secure place.'),
       h('ul', {},
@@ -94,7 +95,9 @@ export function renderSetup(root, { onSuccess }) {
     bar.style.background = s >= 4 ? 'var(--brand)' : 'var(--accent)';
     meterText.textContent = ['Too short', 'Weak', 'Okay', 'Good', 'Strong', 'Very strong'][s];
   });
-  pw.el.append(meter, meterText);
+  const rules = passwordRules(pw.input, () => email.value);
+  email.addEventListener('input', rules.update);
+  pw.el.append(meter, meterText, rules.el);
   const inputs = { name, email, password: pw.input };
   const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Create admin account');
   const form = h('form', {
@@ -114,7 +117,7 @@ export function renderSetup(root, { onSuccess }) {
       }
     },
   },
-  h('div', {}, h('h1', {}, 'Set up Asmin'), h('p', { class: 'sub' }, 'Create the first admin account for your company.')),
+  h('div', {}, h('h1', {}, 'Set up Opsly'), h('p', { class: 'sub' }, 'Create the first admin account for your company.')),
   h('div', { class: 'field' }, h('label', { for: 'f-name' }, 'Your name'), name),
   h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Work email'), email),
   pw.el,

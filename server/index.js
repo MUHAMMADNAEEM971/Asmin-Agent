@@ -11,14 +11,14 @@ const port = !rawPort ? 3000 : /^\d+$/.test(rawPort) ? Number(rawPort) : rawPort
 // Locally we listen on 127.0.0.1 only. When a host gives us PORT, its proxy must reach us.
 const host = process.env.HOST || (rawPort ? '0.0.0.0' : '127.0.0.1');
 const dbPath = resolveDbPath(process.env.DB_PATH, appRoot);
-console.log(`Asmin database: ${dbPath || path.join(appRoot, 'data', 'asmin.db')}`);
+console.log(`Opsly database: ${dbPath || '(default in the data folder)'}`);
 const { app, db } = createApp({
   dbPath,
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
   secureCookies: process.env.COOKIE_SECURE === '1',
 });
 
-const onListen = () => console.log(`Asmin running on ${typeof port === 'number' ? `http://${host}:${port}` : port}`);
+const onListen = () => console.log(`Opsly running on ${typeof port === 'number' ? `http://${host}:${port}` : port}`);
 const server = typeof port === 'number' ? app.listen(port, host, onListen) : app.listen(port, onListen);
 
 // Graceful shutdown: finish requests, then checkpoint and close the database.

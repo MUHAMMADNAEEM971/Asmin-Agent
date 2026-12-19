@@ -32,7 +32,7 @@ async function draw(el, ctx) {
     if (!store.get('welcomeDismissed')) {
       const card = h('section', { class: 'card welcome', 'aria-label': 'Getting started' },
         h('div', { style: 'display:flex;justify-content:space-between;gap:12px;align-items:flex-start' },
-          h('div', {}, h('h2', {}, 'Welcome to Asmin'), h('p', { style: 'margin:4px 0 0;opacity:.9' }, 'Three steps to get your admin work organised.')),
+          h('div', {}, h('h2', {}, 'Welcome to Opsly'), h('p', { style: 'margin:4px 0 0;opacity:.9' }, 'Three steps to get your admin work organised.')),
           h('button', { class: 'btn btn-sm', type: 'button', style: 'background:rgba(255,255,255,.15);color:inherit', onclick: () => { store.set('welcomeDismissed', true); card.remove(); } }, 'Dismiss')),
         h('div', { class: 'steps' },
           step('1', 'Add your first task', 'Type in the quick-add bar, e.g. "Renew domain friday !high".', 'Add a task', () => ctx.newTask()),
