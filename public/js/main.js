@@ -1,11 +1,11 @@
 // Boot + hash router.
 import { h, icon } from './dom.js';
 import { get, post, setCsrf } from './api.js';
-import { state, setUsers, setOptions, on, isAdmin } from './state.js';
+import { state, setUsers, setOptions, on, emit, isAdmin, isManager } from './state.js';
 import { toast, toastError } from './ui.js';
 import { buildShell, NAV } from './shell.js';
 import { openEditor, closeEditor, editorIsDirty, editorIsOpen } from './editor.js';
-import { renderLogin, renderSetup } from './views/auth.js';
+import { renderLogin, renderSetup, renderForced2fa } from './views/auth.js';
 import home from './views/home.js';
 import tasks from './views/tasks.js';
 import board from './views/board.js';
@@ -16,9 +16,11 @@ import audit from './views/audit.js';
 import users from './views/users.js';
 import settings from './views/settings.js';
 import importView from './views/import.js';
+import reports from './views/reports.js';
 
-const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView };
+const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView, '/reports': reports };
 const ADMIN_ONLY = new Set(NAV.filter((n) => n.admin).map((n) => n.path));
+const MANAGER_ONLY = new Set(NAV.filter((n) => n.manager).map((n) => n.path));
 const root = document.getElementById('app');
 
 let shell = null;
@@ -62,8 +64,8 @@ async function renderView(path) {
   const el = h('div', { 'data-view': path.slice(1) });
   shell.content.replaceChildren(el);
   window.scrollTo(0, 0);
-  if (ADMIN_ONLY.has(path) && !isAdmin()) {
-    el.append(h('div', { class: 'card empty' }, h('div', { class: 'art' }, icon('lock')), h('h3', {}, 'Admins only'),
+  if ((ADMIN_ONLY.has(path) && !isAdmin()) || (MANAGER_ONLY.has(path) && !isManager())) {
+    el.append(h('div', { class: 'card empty' }, h('div', { class: 'art' }, icon('lock')), h('h3', {}, ADMIN_ONLY.has(path) ? 'Admins only' : 'Managers and admins only'),
       h('p', {}, 'You do not have permission to view this page.'), h('a', { class: 'btn btn-primary', href: '#/home' }, 'Go home')));
     return;
   }
@@ -105,6 +107,7 @@ async function route() {
 async function startApp({ user, csrf }) {
   setCsrf(csrf);
   state.me = user;
+  if (user.mustSetup2fa) { showForced2fa(user); return; }
   const [users, options] = await Promise.all([get('/users'), get('/options')]);
   setUsers(users);
   setOptions(options);
@@ -114,6 +117,25 @@ async function startApp({ user, csrf }) {
   currentPath = null;
   await route();
 }
+
+function showForced2fa(user) {
+  shell?.destroy();
+  shell = null;
+  currentPath = null;
+  document.title = 'Two-step sign-in · Opsly';
+  renderForced2fa(root, {
+    user,
+    onDone: async () => { try { await startApp(await get('/auth/me')); toast('Two-step sign-in is on.', { type: 'success' }); } catch (e) { toastError(e); } },
+    onSignOut: () => emit('sign-out'),
+  });
+}
+
+// An admin may switch on "required" while someone is signed in: the server then refuses
+// other requests with setup2fa, and the person is taken to the setup page.
+on('setup-2fa', async () => {
+  if (!shell) return;
+  try { const me = await get('/auth/me'); if (me.user.mustSetup2fa) showForced2fa(me.user); } catch { /* handled elsewhere */ }
+});
 
 function showLogin() {
   closeEditor({ force: true }); // keeps the local draft; it is offered again after sign-in

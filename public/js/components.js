@@ -16,9 +16,34 @@ export function checklistMini(task) {
   return h('span', { class: 'chip', title: `${done} of ${total} checklist items done` }, icon('check'), `${done}/${total}`);
 }
 
+const fmtLeft = (ms) => {
+  const m = Math.round(Math.abs(ms) / 60000);
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} h`;
+  return `${Math.round(m / 1440)} days`;
+};
+/** One line about a time limit, e.g. "Start within 2 h" or "Finish limit passed 3 h ago". */
+export function slaText(e, now = Date.now()) {
+  const what = e.kind === 'start' ? 'Start' : 'Finish';
+  if (e.state === 'late') return `${what} time limit passed ${fmtLeft(now - e.by)} ago`;
+  if (e.state === 'met') return `${what === 'Start' ? 'Started' : 'Finished'} within the time limit`;
+  if (e.state === 'missed') return `${what === 'Start' ? 'Started' : 'Finished'} after the time limit`;
+  return `${what} within ${fmtLeft(e.by - now)}`;
+}
+/** The chip for the most urgent open time limit, if any. */
+export function slaChip(task) {
+  const open = (task.sla ?? []).filter((e) => e.state === 'late' || e.state === 'warn');
+  if (!open.length) return null;
+  const e = open.find((x) => x.state === 'late') ?? open[0];
+  return h('span', { class: e.state === 'late' ? 'chip chip-accent chip-strong' : 'chip chip-accent', title: slaText(e), 'data-testid': 'sla-chip' },
+    icon('clock'), e.state === 'late' ? (e.kind === 'start' ? 'Not started in time' : 'Past time limit') : slaText(e));
+}
+
 export function metaBits(task) {
   return [
     dueChip(task),
+    task.approval_pending ? h('span', { class: 'chip chip-brand', title: `Waiting for approval from ${task.approval_pending.approver_name}`, 'data-testid': 'approval-chip' }, icon('shield'), 'Awaiting approval') : null,
+    slaChip(task),
     task.waiting ? h('span', { class: 'chip chip-accent', title: `Waiting on task #${task.blocked_by}` }, icon('link'), 'Waiting') : null,
     task.category !== 'general' ? h('span', { class: 'chip' }, catLabel(task.category)) : null,
     task.department ? h('span', { class: 'chip', title: 'Department' }, task.department) : null,

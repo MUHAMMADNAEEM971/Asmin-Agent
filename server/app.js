@@ -9,13 +9,18 @@ import {
   parseCookies, securityHeaders, rateLimiter,
 } from './security.js';
 import {
-  HttpError, validateTask, rowToTask, canEdit, canDelete, addHistory, insertTask, applyUpdate, checkTaskRules,
+  HttpError, validateTask, rowToTask, canEdit, canDelete, addHistory, slaInfo, insertTask, applyUpdate, checkTaskRules,
   isValidDate, STATUSES, PRIORITIES, CATEGORIES, RECURRENCES, REMINDERS, EDITABLE, TASK_DEFAULTS, categoryExists,
 } from './tasks.js';
 import { TEMPLATES, TEMPLATE_GROUPS } from './templates.js';
 import { parseFile, guessMapping, normalizeRow, rowsFromParsed, FIELDS as IMPORT_FIELDS, slug, MAX_FILE_BYTES } from './importer.js';
 import { exportTasks, FORMATS } from './exporter.js';
 import { writeXlsx } from './xlsx.js';
+import { mountTwoFactor, twoFactorHelpers } from './routes/twofa.js';
+import { mountAttachments } from './routes/attachments.js';
+import { mountApprovals } from './routes/approvals.js';
+import { mountReports } from './routes/reports.js';
+import os from 'node:os';
 
 const BUILTIN_CATEGORY_LABELS = { general: 'General', it: 'IT', hr: 'HR', finance: 'Finance', office: 'Office', security: 'Security' };
 
@@ -36,6 +41,11 @@ export function createApp({
   lockMs = 15 * MIN,
   loginRateLimit = 20,
   secureCookies = false,
+  // Uploaded files live next to the database (e.g. ~/asmin-data/attachments), outside the app folder,
+  // so a redeploy never removes them.
+  attachmentsDir = dbPath === ':memory:'
+    ? fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-files-'))
+    : path.join(path.dirname(path.resolve(dbPath)), 'attachments'),
 } = {}) {
   const db = openDb(dbPath);
   const app = express();
@@ -44,6 +54,7 @@ export function createApp({
   app.use(securityHeaders);
   // File uploads for import arrive as base64 inside JSON; only that route accepts large bodies.
   app.use('/api/import/parse', express.json({ limit: '15mb' }));
+  app.use('/api/tasks/:id/attachments', express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   // ---------- helpers ----------
@@ -61,7 +72,7 @@ export function createApp({
   }
 
   const now = () => Date.now();
-  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active };
+  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, twoFactor: !!u.totp_enabled };
 
   function audit(req, action, target = null, details = {}, user = req.user) {
     db.prepare(`INSERT INTO audit_log (user_id, user_email, action, target, details, ip, user_agent, created_at)
@@ -114,7 +125,7 @@ export function createApp({
       }
       // Sign-in/setup start a new session, so they need no token from an old one
       // (still protected by the JSON-only + same-origin checks above).
-      const startsSession = req.path === '/auth/login' || req.path === '/setup';
+      const startsSession = req.path === '/auth/login' || req.path === '/auth/2fa' || req.path === '/setup';
       if (req.session && !startsSession && req.get('x-csrf-token') !== req.session.csrf) {
         return res.status(403).json({ error: 'Security token missing or expired. Please reload the page.' });
       }
@@ -122,8 +133,16 @@ export function createApp({
     next();
   });
 
-  const requireAuth = (req, res, next) => (req.user ? next()
-    : res.status(401).json({ error: 'Your session has ended. Please sign in again.' }));
+  const twoFa = twoFactorHelpers(db);
+  // Until someone who must use two-step sign-in has set it up, only the setup routes work.
+  const SETUP_2FA_PATHS = new Set(['/api/auth/me', '/api/auth/2fa', '/api/auth/2fa/setup', '/api/auth/2fa/enable', '/api/auth/password']);
+  const requireAuth = (req, res, next) => {
+    if (!req.user) return res.status(401).json({ error: 'Your session has ended. Please sign in again.' });
+    if (twoFa.mustSetup(req.user) && !SETUP_2FA_PATHS.has(req.originalUrl.split('?')[0])) {
+      return res.status(403).json({ error: 'Your organisation requires two-step sign-in. Please set it up to continue.', setup2fa: true });
+    }
+    next();
+  };
   const requireRole = (...roles) => (req, res, next) => {
     if (roles.includes(req.user.role)) return next();
     audit(req, 'access.denied', req.originalUrl, { method: req.method });
@@ -165,6 +184,9 @@ export function createApp({
     res.status(201).json({ user: publicUser(user), csrf });
   }));
 
+  const authCtx = { db, audit, startSession, wrap, requireAuth, requireRole, publicUser, now, maxFailedLogins, lockMs, loginRateLimit, tx };
+  mountTwoFactor(app, authCtx);
+
   app.post('/api/auth/login', rateLimiter({ windowMs: MIN, max: loginRateLimit }), wrap((req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -197,6 +219,11 @@ export function createApp({
       audit(req, 'auth.login_blocked', `user:${user.id}`, { reason: 'deactivated' }, user);
       throw new HttpError(403, 'This account is deactivated. Contact your admin.');
     }
+    if (user.totp_enabled) {
+      // Password is right; the session starts only after the 6-digit code (POST /api/auth/2fa).
+      audit(req, 'auth.2fa_challenge', `user:${user.id}`, {}, user);
+      return res.json({ twoFactor: true, ticket: authCtx.issueTicket(user) });
+    }
     db.prepare('UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?').run(user.id);
     const csrf = startSession(req, res, user);
     audit(req, 'auth.login', `user:${user.id}`, {}, user);
@@ -212,7 +239,9 @@ export function createApp({
     res.json({ ok: true });
   }));
 
-  app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user), csrf: req.session.csrf }));
+  app.get('/api/auth/me', requireAuth, (req, res) => res.json({
+    user: { ...publicUser(req.user), mustSetup2fa: twoFa.mustSetup(req.user) }, csrf: req.session.csrf,
+  }));
 
   app.post('/api/auth/password', requireAuth, wrap((req, res) => {
     const { current, next } = req.body ?? {};
@@ -364,12 +393,17 @@ export function createApp({
     res.json({ ok: true });
   }));
 
+  mountAttachments(app, { db, dir: attachmentsDir, audit, wrap, requireAuth, tx, now, notify });
+  mountApprovals(app, { db, audit, wrap, requireAuth, tx, now, notify });
+
   // ---------- tasks ----------
   const getTaskRow = (id) => rowToTask(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(id)));
   const waitingStmt = () => db.prepare("SELECT 1 FROM tasks WHERE id = ? AND status != 'done' AND deleted_at IS NULL");
   const withCan = (user, t) => t && ({
     ...t, can: { edit: canEdit(user, t), delete: canDelete(user, t) },
     waiting: !!(t.blocked_by && t.status !== 'done' && waitingStmt().get(t.blocked_by)),
+    approval_pending: app.locals.pendingApproval(t.id),
+    sla: slaInfo(t),
   });
   function loadTask(req) {
     const t = getTaskRow(req.params.id);
@@ -408,7 +442,14 @@ export function createApp({
     else if (q.due === 'scheduled') where.push('due_date IS NOT NULL');
     if (isValidDate(q.from)) { where.push('due_date >= ?'); args.push(q.from); }
     if (isValidDate(q.to)) { where.push('due_date <= ?'); args.push(q.to); }
-    if (q.blocked === '1') where.push("blocked_by IS NOT NULL AND EXISTS (SELECT 1 FROM tasks b WHERE b.id = tasks.blocked_by AND b.status != 'done' AND b.deleted_at IS NULL)");
+    if (q.sla === 'late' || q.flag === 'late') {
+      // Past a time limit and still open: not started in time, or not finished in time.
+      where.push(`((sla_done_minutes IS NOT NULL AND status != 'done' AND created_at + sla_done_minutes * 60000 < ?)
+        OR (sla_start_minutes IS NOT NULL AND status = 'todo' AND started_at IS NULL AND created_at + sla_start_minutes * 60000 < ?))`);
+      args.push(now(), now());
+    }
+    if (q.approval === 'pending' || q.flag === 'approval') where.push("EXISTS (SELECT 1 FROM approvals a WHERE a.task_id = tasks.id AND a.status = 'pending')");
+    if (q.blocked === '1' || q.flag === 'blocked') where.push("blocked_by IS NOT NULL AND EXISTS (SELECT 1 FROM tasks b WHERE b.id = tasks.blocked_by AND b.status != 'done' AND b.deleted_at IS NULL)");
     if (typeof q.q === 'string' && q.q.trim()) {
       const like = `%${q.q.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
       where.push("(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR labels LIKE ? ESCAPE '\\' OR department LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\')");
@@ -440,7 +481,7 @@ export function createApp({
       WHERE c.task_id = ? ORDER BY c.id`).all(t.id);
     const history = db.prepare(`SELECT h.*, u.name AS user_name FROM task_history h LEFT JOIN users u ON u.id = h.user_id
       WHERE h.task_id = ? ORDER BY h.id DESC`).all(t.id).map((h) => ({ ...h, changes: JSON.parse(h.changes) }));
-    res.json({ task: withCan(req.user, t), comments, history });
+    res.json({ task: withCan(req.user, t), comments, history, attachments: app.locals.attachmentsFor(t.id), approvals: app.locals.approvalsFor(t.id) });
   }));
 
   app.post('/api/tasks', requireAuth, wrap((req, res) => {
@@ -730,6 +771,8 @@ export function createApp({
       trash: one('SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NOT NULL'),
     });
   }));
+
+  mountReports(app, { db, audit, wrap, awrap, requireAuth, requireRole });
 
   // ---------- audit log ----------
   app.get('/api/audit', requireAuth, requireRole('admin'), wrap((req, res) => {

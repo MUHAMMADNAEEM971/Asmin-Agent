@@ -2,7 +2,7 @@
 import { h, icon, avatar, PRIORITY_LABEL, CATEGORY_LABEL, RECURRENCE_LABEL, dueInfo, fmtTime } from './dom.js';
 import { notificationBell } from './notifications.js';
 import { post } from './api.js';
-import { state, emit, isAdmin } from './state.js';
+import { state, emit, isAdmin, isManager } from './state.js';
 import { parseQuickAdd } from './quickadd.js';
 import { toast, toastError, modal, sheet } from './ui.js';
 
@@ -13,6 +13,7 @@ export const NAV = [
   { path: '/calendar', label: 'Calendar', icon: 'calendar' },
   { path: '/templates', label: 'Templates', icon: 'template' },
   { path: '/import', label: 'Import & export', icon: 'upload' },
+  { path: '/reports', label: 'Reports', icon: 'chart', manager: true },
   { section: 'Admin' },
   { path: '/trash', label: 'Trash', icon: 'trash' },
   { path: '/users', label: 'People', icon: 'users', admin: true },
@@ -130,7 +131,7 @@ export function quickAdd({ onMore, onCreated, inSheet = false }) {
 
 // ---------- shell ----------
 export function buildShell({ navigate, newTask, openTask }) {
-  const visible = NAV.filter((n) => !n.admin || isAdmin());
+  const visible = NAV.filter((n) => (!n.admin || isAdmin()) && (!n.manager || isManager()));
   const links = new Map();
   const navLink = (n, cls = 'nav-link') => {
     const a = h('a', { class: cls, href: `#${n.path}`, 'data-path': n.path }, icon(n.icon), h('span', {}, n.label));

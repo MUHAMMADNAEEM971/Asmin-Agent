@@ -15,10 +15,11 @@ export default {
 async function draw(el, ctx) {
   {
     const today = localDateStr();
-    const [stats, mine, recent] = await Promise.all([
+    const [stats, mine, recent, inbox] = await Promise.all([
       get(`/stats?today=${today}`),
       get(`/tasks?assignee=me&open=1&sort=smart&limit=8&today=${today}`),
       get('/tasks?sort=updated&limit=6'),
+      state.me.role === 'member' ? null : get('/approvals?view=waiting'),
     ]);
     el.replaceChildren();
     const hour = new Date().getHours();
@@ -53,6 +54,18 @@ async function draw(el, ctx) {
         class: `card stat ${cls}`, href: `#${path}`, 'data-testid': `stat-${label.toLowerCase().replace(/\s+/g, '-')}`,
         onclick: (e) => { e.preventDefault(); store.set('listFilters', { ...defaultsFilters(), ...filters }); ctx.navigate(path); },
       }, h('span', { class: 'lbl' }, icon(ic), label), h('span', { class: 'num' }, String(n)));
+    }
+
+    if (inbox?.items.length) {
+      el.append(h('section', { class: 'card card-pad approvals-inbox', 'data-testid': 'approvals-inbox', style: 'margin-bottom:16px' },
+        h('div', { class: 'section-title' }, h('h2', {}, icon('shield'), ` Waiting for your approval (${inbox.waitingCount})`)),
+        h('ul', { class: 'approval-list' }, inbox.items.slice(0, 6).map((a) => h('li', {
+          role: 'button', tabindex: 0, 'data-approval': a.id,
+          onclick: () => ctx.openTask(a.task_id),
+          onkeydown: (e) => { if (e.key === 'Enter') ctx.openTask(a.task_id); },
+        },
+        h('div', { class: 'grow' }, h('b', {}, a.task_title), h('div', { class: 'muted small' }, `${a.requested_by_name}${a.note ? `: ${a.note.slice(0, 90)}` : ''}`)),
+        h('span', { class: 'btn btn-sm btn-primary' }, 'Review'))))));
     }
 
     const mineList = mine.length

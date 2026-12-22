@@ -20,6 +20,7 @@
     "express": "^4.21.2",
     "jszip": "^3.10.2",
     "pdfkit": "^0.21.0",
+    "qrcode-generator": "^2.0.4",
     "unpdf": "^3.1.0"
   },
   "devDependencies": {

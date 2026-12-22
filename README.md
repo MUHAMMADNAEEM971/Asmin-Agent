@@ -10,6 +10,9 @@ Theme: two brand colours, **Indigo** `#4338ca` for actions and trust, and **Ambe
 | ![Board](docs/screenshots/desktop-board.png) | ![Quick add](docs/screenshots/mobile-quick-add.png) |
 | ![Calendar](docs/screenshots/desktop-calendar.png) | ![Phone calendar](docs/screenshots/mobile-calendar.png) |
 | ![Import & export](docs/screenshots/desktop-import-export.png) | ![Task form](docs/screenshots/desktop-task-form.png) |
+| ![Reports](docs/screenshots/desktop-reports.png) | ![Phone reports](docs/screenshots/mobile-reports.png) |
+| ![Approvals on Home](docs/screenshots/desktop-home-approvals.png) | ![Approval on a task](docs/screenshots/mobile-task-approval.png) |
+| ![Files on a task](docs/screenshots/desktop-task-files.png) | ![Two-step sign-in setup](docs/screenshots/desktop-two-step-setup.png) |
 
 More screenshots are in [`docs/screenshots`](docs/screenshots). The full QA results are in [`docs/QA-REPORT.md`](docs/QA-REPORT.md).
 
@@ -51,6 +54,16 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - Search, filters and sorting. Your filters are remembered.
 - Dashboard: my overdue tasks, due today, my open tasks, done this week.
 
+**Approvals and time limits**
+- **Ask for approval** on any task (a purchase, leave, access): choose a manager or admin and add a note. They see it on Home under "Waiting for your approval" and in the bell, and approve or reject (a rejection needs a reason). The task can't be marked done while it waits, and every step is in its History.
+- **Time limits:** set "Start within" and "Finish within" (1 hour to 30 days). Tasks show "Start within 2 h", "Not started in time" or "Past time limit", and the task list can filter tasks that are past a limit.
+
+**Files on tasks**
+- Add receipts, contracts, screenshots and forms to a task (drag and drop or tap to choose): images, PDF, Word, Excel, PowerPoint, text, CSV and ZIP, up to 10 MB each. Images show a preview. Removing a file can be undone, and removed files can be brought back later.
+
+**Reports**
+- For managers and admins: completed vs created per week, overdue by person and category, median time to finish, on-time rate, time limits met and approvals waiting, for the last 7 days to 12 months. Download as CSV or Excel. Every chart can also be shown as a table.
+
 **Import & export**
 - **Import** from Excel (.xlsx), CSV/TSV, PDF, Word (.docx), TXT, Markdown, JSON and calendar (.ics) files: choose a file → match columns (guessed for you) → check every row → import. All or nothing, duplicates skipped, new categories created, and one click to undo the import. Text files take one task per line in quick-add style. Sample Excel/CSV templates are included.
 - **Export** to Excel, CSV, PDF, Word, Calendar (.ics), JSON, Markdown and Text: all tasks, or exactly the tasks you have filtered. A PDF made by Opsly can be imported back exactly.
@@ -71,7 +84,8 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - The session cookie is HttpOnly and SameSite=Strict. Sessions end after 2 hours idle or 12 hours total. Deactivating a user, changing their role or resetting their password signs them out everywhere.
 - Protection against cross-site request forgery: a security token, JSON-only requests and a same-origin check.
 - Strict Content Security Policy and other security headers. Everything a user types is displayed as plain text, so it can never run as code.
-- An audit log records sign-ins, failed attempts, lockouts, admin actions, refused access and exports.
+- **Two-step sign-in** with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy…): scan a QR code, then sign in with your password plus a 6-digit code. 10 one-time backup codes for a lost phone. Admins can reset it for someone and can require it for admins and managers, or for everyone.
+- An audit log records sign-ins, failed attempts, lockouts, two-step sign-in changes, files, approvals, admin actions, refused access and exports. Admins can export it as CSV or Excel, filtered by activity and dates.
 - CSV and Excel exports block spreadsheet formula injection. Uploaded files are checked for size, row count and zip bombs.
 
 ## Tests
@@ -90,8 +104,9 @@ The end-to-end tests are real browser tests (Playwright). Each run starts a fres
 
 ```
 server/        Express API, SQLite (node:sqlite), security, task rules, templates
+  routes/      Two-step sign-in, files, approvals, reports
 public/        Front end (plain ES modules, no build step)
-  js/views/    Home, Tasks, Board, Calendar, Templates, Import & export, Trash, People, Audit, Settings, Sign-in
+  js/views/    Home, Tasks, Board, Calendar, Templates, Import & export, Reports, Trash, People, Audit, Settings, Sign-in
 tests/unit/    Parser, recurrence, validation, password, append-only, restart, import and export tests
 tests/e2e/     Playwright scenarios (positive + negative) on every device
 docs/          Product requirements document, QA report, screenshots

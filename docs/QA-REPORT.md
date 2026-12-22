@@ -1,13 +1,15 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2026-12-19 · **Build:** branch `claude/admin-task-manager-prd`
+**Date:** 2026-12-22 · **Build:** branch `claude/admin-task-manager-prd` (release 2)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **24 / 24 passed** |
-| End-to-end tests (Playwright), Opsly release | **522 passed, 0 failed**, 97 skipped on purpose |
+| Unit tests (`node:test`) | **33 / 33 passed** |
+| End-to-end tests (Playwright), release 2 | **642 passed, 0 failed**, 97 skipped on purpose |
+| Database upgrade from the live version (v2 → v3) | **All tasks, history, audit and comments identical**; backup copy written; sign-in works |
+| End-to-end tests, Opsly release 1 | 522 passed, 0 failed, 97 skipped on purpose |
 | New feature + device specs repeated twice (stability check) | **429 passed, 0 failed** |
 | Earlier release (Asmin) | 379 passed, 0 failed, 84 skipped |
 
@@ -110,7 +112,34 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Duplicate copies the task with an unticked checklist. ⛔ Duplicating a missing task → 404.
 - ✅ Assigning a task notifies the person, and the bell shows it. ⛔ Nobody is notified about their own actions.
 
-### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`)
+### Release 2: two-step sign-in (`twofa.spec.js`)
+- ✅ Turn on in Settings (password → QR code → code → 10 backup codes, must tick "saved" first), then sign in with password + code (6 digits submit by themselves).
+- ✅ A backup code signs in once and shows how many are left. ⛔ The same backup code again is refused.
+- ✅ Admin resets someone's two-step sign-in from People; they can sign in with the password again.
+- ⛔ Wrong password or wrong code can't turn it on. ⛔ Five wrong codes lock the account (423), even the right password is then refused; a made-up sign-in ticket is refused. ⛔ A code that was already used can't be replayed (unit + API check).
+- ⛔ Only admins set the organisation rule or reset others; an admin without two-step sign-in can't require it (so they can't lock themselves out); unknown rule values are refused.
+
+### Release 2: files on tasks (`attachments.spec.js`)
+- ✅ Add an image and a PDF; image preview loads; download keeps the file name; remove + Undo; history records added/removed/restored.
+- ✅ A removed file comes back from "Show removed files".
+- ⛔ `.exe` refused in the browser; a fake `.png` (really a script) refused by the server by content; `.html`, empty, broken and over-10 MB files refused.
+- ⛔ A member who can't edit the task can't add files or remove someone else's file, and sees no upload or remove buttons. ⛔ Signed-out visitors can't download (401).
+
+### Release 2: approvals and time limits (`approvals.spec.js`)
+- ✅ A member asks a manager; the row shows "Awaiting approval"; the manager sees it on Home, approves with a comment; the member can then finish the task; history has every step.
+- ✅ Rejecting needs a reason; the requester sees it and can "Ask again".
+- ⛔ The task can't be marked done while waiting (also via bulk edit, which uses the same rule). ⛔ A member can't be the approver; nobody approves their own request; only one pending request per task; only the named approver (or an admin) decides; outsiders can't ask or cancel, or list all approvals.
+- ✅ "Start within" and "Finish within" save from the form and show their status; starting work marks the start limit as met. ⛔ Start limit longer than finish limit, under 5 minutes, or not a number is refused. ✅ Unit test: ok / warn / late / met / missed, and the "past a time limit" filter finds only late tasks.
+
+### Release 2: reports and audit export (`reports.spec.js`)
+- ✅ Tiles and charts appear with a legend and a table view; changing the period works; CSV and Excel download; the CSV has the right sections.
+- ✅ Admin exports the audit log as CSV and Excel, filtered by activity; the export is itself recorded.
+- ⛔ Bad period, format, dates or filter → 400; "From" after "To" is caught in the form. ⛔ Members get 403 and see "Managers and admins only"; managers see reports but can't export the audit log; signed out → 401.
+- Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30). Amber on white is under 3:1 contrast, so every bar has a value label and every chart has a table view.
+
+### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`, `tests/unit/totp.test.js`, `tests/unit/workflow.test.js`)
+- Authenticator codes match the official RFC 6238 / RFC 4226 test values; ±1 step drift; replay refused; backup codes are unique and hashed.
+- File names are cleaned (no folders or control characters) and file content must match its type.
 - New repeat rules (every weekday, every 2 weeks, every 3 months, yearly with Feb 29), quick-add times ("at 3pm").
 - Import parsing: dates in many formats (and rejection of 31/02), times, durations, CSV delimiters and formula prefixes, header guessing, row normalising with errors and warnings, text files, refused file types.
 - **Every export format re-imports to the same tasks** (CSV, Excel, JSON and PDF exactly, including time, checklist and assignee).
@@ -140,10 +169,15 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 | 14 | Medium | Phones: the new select checkbox squeezed task rows into a narrow column. | Fixed the row layout for phones. |
 | 15 | Medium | Laptop 1280: the board scrolled sideways, and the week view was squeezed by the side tray. | Narrower board columns; the "No due date" tray moves below the calendar under 1360 px. |
 | 16 | Low | Task form: fields next to a hint stretched out of line. | Fields align to the top. |
+| 17 | Medium | iPhone SE: with four tabs (Details, Comments, Files, History) the last tab was cut off. | Tabs are tighter on small screens, scroll sideways, and the active tab scrolls into view. |
+| 18 | Medium | Reports: bar-chart text shrank to ~9 px on half-width cards, and the y-axis showed rounded labels (3, 8). | Charts are drawn at the card's real width and redraw on resize; axis steps are whole numbers. |
+| 19 | Low | Reports: the sub-line on the indigo "Completed" tile was unreadable. | It now uses the tile's text colour. |
+| 21 | Medium (accessibility) | Dark mode: the "+N more" link on the busiest calendar day had too little contrast (found by the axe check once more tasks were on one day). | It uses the stronger secondary text colour. |
+| 20 | Low (safety) | Upgrading to schema v3 made no backup copy (it only adds columns, but a copy costs little). | A `before-v3` backup is written once when tasks exist. |
 
 ## Known limitations / next steps
 - Real WebKit (Safari) and Firefox weren't tested (not installed here), so iPhone and iPad results come from emulation on Chromium.
-- Not yet implemented, from the PRD: SSO/SCIM, two-factor login, email notifications, offline editing with a sync queue (drafts are already kept on the device), file attachments.
-- The audit log has no retention or export screen yet. Backups cover tasks only.
+- Not yet implemented, from the PRD: SSO/SCIM, passkeys, email notifications, offline editing with a sync queue (drafts are already kept on the device), multi-step approval chains.
+- The audit log can be exported but has no retention screen. The JSON backup covers tasks; files live in the `attachments/` folder next to the database and must be backed up with it.
 - Import reads text from PDFs; scanned (image-only) PDFs need OCR first. Old `.xls`/`.doc` files must be saved as `.xlsx`/`.docx`.
 - Reminders appear in the in-app bell only (no email or push yet).

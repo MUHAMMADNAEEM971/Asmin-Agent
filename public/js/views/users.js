@@ -40,9 +40,23 @@ export default {
               load();
             },
           }, ['admin', 'manager', 'member'].map((r) => h('option', { value: r, selected: u.role === r }, r[0].toUpperCase() + r.slice(1))))),
-          h('td', { 'data-label': 'Status' }, h('span', { class: u.active ? 'chip chip-brand' : 'chip chip-accent' }, u.active ? 'Active' : 'Deactivated')),
+          h('td', { 'data-label': 'Status' }, h('span', { class: u.active ? 'chip chip-brand' : 'chip chip-accent' }, u.active ? 'Active' : 'Deactivated'), ' ',
+            h('span', { class: u.twoFactor ? 'chip chip-brand' : 'chip', title: u.twoFactor ? 'Signs in with a code from their phone' : 'Password only', 'data-testid': 'twofa-chip' }, icon('shield'), u.twoFactor ? '2-step on' : '2-step off')),
           h('td', { style: 'text-align:right' }, self ? null : [
             h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => resetPassword(u) }, 'Reset password'),
+            u.twoFactor ? h('button', {
+              class: 'btn btn-sm btn-ghost', type: 'button',
+              onclick: async () => {
+                const ok = await confirmDialog({
+                  title: `Reset two-step sign-in for ${u.name}?`,
+                  message: 'Use this when they lost their phone and their backup codes. They will be signed out and can sign in with their password, then set up a new phone.',
+                  confirmLabel: 'Reset two-step', danger: true,
+                });
+                if (!ok) return;
+                try { await post(`/users/${u.id}/reset-2fa`); toast(`Two-step sign-in reset for ${u.name}`, { type: 'success' }); } catch (err) { toastError(err); }
+                load();
+              },
+            }, 'Reset 2-step') : null,
             h('button', {
               class: 'btn btn-sm btn-outline', type: 'button',
               onclick: async () => {

@@ -1,6 +1,6 @@
 # Handoff: Opsly (formerly Asmin) Admin Task Manager
 
-_Last updated: 2026-12-19 · Branch: `claude/admin-task-manager-prd` · Opsly release (after commit `f5beada`)_
+_Last updated: 2026-12-22 · Branch: `claude/admin-task-manager-prd` · Opsly release 2 (two-step sign-in, files, approvals, time limits, reports)_
 
 This file is the project memory. Read it first when picking the work up again.
 
@@ -18,6 +18,7 @@ Opsly (renamed from Asmin; the user chose the name) is a secure admin task-manag
 4. Every task scenario has its own real, working feature. "No copy paste" was read as "no placeholder or copied features". **Not confirmed with the user.** They may have meant blocking copy and paste in the app.
 5. A QA engineer's mindset: test every **positive and reverse (negative) scenario** with **real Playwright tests on every device**.
 6. (Opsly release) One-word brand **Opsly**; a more visual calendar; no password error when adding members; import from TXT/PDF/Excel/CSV and more, for every field; export in all common formats; advanced, easy templates; explain the Board; more real-world features; a more precise task form with more dropdowns and custom values **without breaking the layout**.
+7. (Release 2, user picked all four) **Two-step sign-in**, **file attachments**, **approvals + due-time rules** (built as "time limits"), **audit log export + reports**.
 
 ## 3. Stack and layout
 - Node.js 22.13+, Express 4, **built-in `node:sqlite`** (no native modules). WAL journal, `synchronous=FULL`.
@@ -32,11 +33,18 @@ server/templates.js  17 built-in templates in 5 groups (custom ones live in the 
 server/importer.js   file parsing (csv/tsv/xlsx/json/txt/md/ics/docx/pdf), header guessing, row normalising
 server/exporter.js   8 export formats (csv/xlsx/pdf/docx/json/ics/md/txt); PDF embeds opsly-tasks.json for exact re-import
 server/xlsx.js       small xlsx reader/writer on jszip (exceljs was dropped for security advisories)
+server/totp.js       authenticator codes (RFC 6238 on node:crypto), backup codes, otpauth link, QR as SVG
+server/routes/twofa.js        sign-in step 2, setup/enable/disable, backup codes, admin reset, org "require" setting
+server/routes/attachments.js  task files: upload (base64 JSON), content check, download, soft delete/restore
+server/routes/approvals.js    approval requests, decide, cancel, inbox
+server/routes/reports.js      reports JSON + CSV/XLSX, audit log export
 public/js/main.js    boot + hash router (#/path?task=ID opens the task panel)
 public/js/shell.js   sidebar, bottom nav, + button, quick add, theme, shortcuts
 public/js/editor.js  task panel: drafts, unsaved guard, conflict dialog, history/restore
 public/js/quickadd.js natural-language parser (pure; unit-tested)
-public/js/views/*    home, tasks, board, calendar, templates, import, trash, users, audit, settings, auth
+public/js/views/*    home, tasks, board, calendar, templates, import, reports, trash, users, audit, settings, auth
+public/js/twofa.js   sign-in code step, setup wizard, backup codes view
+public/js/attachments.js  "Files" tab of the task panel
 public/js/notifications.js  bell: reminders + activity (polls every 60 s)
 public/js/password.js       password generator + live rule checklist (mirrors the server policy)
 tests/unit/          node:test suite
@@ -62,7 +70,7 @@ npm run test:e2e
 ```
 
 - `npm start` serves http://127.0.0.1:3000. Environment variables: PORT, HOST, DB_PATH, COOKIE_SECURE=1, TRUST_PROXY=1.
-- `npm run test:unit` runs 24 tests.
+- `npm run test:unit` runs 33 tests.
 - `npm run test:e2e` runs the Playwright suite (~2 min) on 6 device profiles.
 
 - On the first visit (empty database) the app shows a **Setup** screen that creates the first admin. After that there is no public sign-up; admins add people.
@@ -83,10 +91,16 @@ npm run test:e2e
 - **Task rules** (`checkTaskRules`): start ≤ due, a time needs a date, no dependency cycles, a blocked task can't be marked done.
 - **Import** is three steps (parse → preview → commit). Parsed files wait in memory per user for 30 minutes. Commit is one transaction and uses the same validation as the editor. Limits: 10 MB, 2,000 rows, 60 MB unzipped.
 - **Bulk** (`POST /api/tasks/bulk`): up to 500 items, each with its `version`; stale ones are skipped and reported.
+- **Schema v3** (`PRAGMA user_version=3`): only adds columns (users: totp_*, backup_codes; tasks: sla_start_minutes, sla_done_minutes, started_at) and tables (settings, attachments, approvals). A `VACUUM INTO <db>.before-v3-<ts>.bak` copy is made first when tasks exist.
+- **Two-step sign-in:** password OK → a 5-minute in-memory "ticket" → `POST /api/auth/2fa` with a 6-digit code or a backup code → session. Codes allow ±30 s drift; a used time step is remembered (`totp_last_step`), so a code can't be replayed. Wrong codes count towards the same 5-try lockout. Backup codes: 10, stored as sha256 hashes, each works once. Turning it on signs out other devices. Admin reset is on the People page. The org rule (`settings.require_2fa`: off / privileged / everyone) blocks every API call except setup for people who must set it up; an admin must turn on their own 2FA before requiring it.
+- **Files:** stored on disk in an `attachments/` folder **next to the database** (on Hostinger: `~/asmin-data/attachments`), under random names; rows in `attachments`. Allowed types are checked by extension **and** content (magic bytes / valid UTF-8); 10 MB each, 50 per task. Downloads are sent with a sandbox CSP and `attachment` disposition (images and PDFs may be shown inline). Removing is a soft delete with Undo and "Show removed files". Adding a file doesn't change the task `version`, so it never causes an edit conflict.
+- **Approvals:** one pending request per task; the approver must be an active manager/admin and not the requester; a rejection needs a reason; an admin can decide for an absent approver. **A task can't be marked done while an approval is pending** (`checkTaskRules`, so it also covers bulk edits, board drags and revert).
+- **Time limits:** "Start within" / "Finish within" count real hours from creation. `started_at` is set the first time the status leaves To do. `slaInfo()` gives ok / warn (last 25%) / late / met / missed. Filter `flag=late` in the task list.
+- **Reports** (managers + admins): `GET /api/reports?days=7..365`. Charts are SVG built with the DOM at the card's real width; chart colours are `--chart-1/2` (light: #4338ca/#f59e0b; dark: #7178f0/#d0900e, checked for colour-blind separation). Every chart has a "Show as table" view.
 - **Phones** (screens 900 px wide or less) get the bottom nav + **+** button. Laptops get the sidebar + quick-add bar.
 
 ## 6. QA status
-- Last full run (Opsly release): **522 passed, 0 failed, 97 skipped on purpose**; unit 24/24 (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
+- Last full run (release 2): **642 passed, 0 failed, 97 skipped on purpose**; unit 33/33. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
 - Device profiles: Desktop 1440, Laptop 1280, iPad gen 7, Pixel 7, iPhone 14, iPhone SE (320 px).
 - **Only Chromium** exists in the build environment. iOS sizes are emulated on Chromium, and real WebKit and Firefox have **not** been run.
 - 10 defects were found and fixed; see the QA report. The most important was the new-task title box grabbing focus after every redraw, which caused early saves.
@@ -100,7 +114,9 @@ npm run test:e2e
 ## 7. Open items / next steps
 - [ ] Confirm with the user what "no copy paste" meant.
 - [ ] Open a pull request into `main` (the user hasn't decided yet).
-- [ ] From the PRD, not built yet: SSO (SAML/OIDC), SCIM, two-factor login (TOTP/passkeys), email/Slack notifications (reminders are in-app only), file attachments, approvals and SLA timers, automation rules, free-form custom fields, an IP allowlist, an audit log export and retention screen.
+- [x] Release 2: two-step sign-in, file attachments, approvals, time limits, reports, audit log export.
+- [ ] From the PRD, not built yet: SSO (SAML/OIDC), SCIM, passkeys, email/Slack notifications (reminders are in-app only), automation rules, free-form custom fields, an IP allowlist, an audit retention screen, multi-step approval chains.
+- [ ] Files are not inside the JSON backup: back up the `attachments/` folder next to the database together with the `.db` file.
 - [ ] Import: OCR for scanned PDFs; old .xls/.doc.
 - [ ] Offline editing with a sync queue (today drafts are kept locally and saving needs the network).
 - [ ] Add WebKit/Firefox projects when the browsers are available (`npx playwright install webkit firefox`).

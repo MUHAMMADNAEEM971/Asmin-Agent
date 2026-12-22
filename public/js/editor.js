@@ -6,13 +6,18 @@ import { get, post, patch } from './api.js';
 import { state, store, emit, setOptions, optionChoices } from './state.js';
 import { toast, toastError, modal, confirmDialog, setFieldError, popupMenu, field } from './ui.js';
 import { moveToTrash, restoreTask, duplicateTask } from './actions.js';
+import { renderFiles } from './attachments.js';
+import { slaText } from './components.js';
 
 const FIELDS = ['title', 'description', 'status', 'priority', 'category', 'start_date', 'due_date', 'due_time', 'assignee_id', 'labels', 'checklist',
-  'recurrence', 'reminder', 'estimate_minutes', 'spent_minutes', 'department', 'location', 'blocked_by'];
+  'recurrence', 'reminder', 'estimate_minutes', 'spent_minutes', 'department', 'location', 'blocked_by', 'sla_start_minutes', 'sla_done_minutes'];
+// Time limits count real hours from when the task is created (not 8-hour work days).
+const SLA_CHOICES = [[60, '1 hour'], [240, '4 hours'], [480, '8 hours'], [1440, '1 day'], [2880, '2 days'], [4320, '3 days'], [10080, '1 week'], [20160, '2 weeks'], [43200, '30 days']];
+const slaLabel = (m) => SLA_CHOICES.find(([v]) => v === m)?.[1] ?? (m % 1440 === 0 ? `${m / 1440} days` : m % 60 === 0 ? `${m / 60} hours` : `${m} minutes`);
 const EMPTY = {
   title: '', description: '', status: 'todo', priority: 'medium', category: 'general', start_date: null, due_date: null, due_time: null,
   assignee_id: null, labels: [], checklist: [], recurrence: 'none', reminder: 'none', estimate_minutes: null, spent_minutes: 0,
-  department: '', location: '', blocked_by: null,
+  department: '', location: '', blocked_by: null, sla_start_minutes: null, sla_done_minutes: null,
 };
 
 /** "2h 30m", "90m", "1.5h", "1d" (8h), "45" (minutes) -> minutes, or null. */
@@ -128,6 +133,8 @@ function createEditor(id, defaults, onNavigate) {
   let task = null;
   let comments = [];
   let history = [];
+  let files = [];
+  let approvals = [];
   let tab = 'details';
   let saving = false;
   let destroyed = false;
@@ -178,7 +185,7 @@ function createEditor(id, defaults, onNavigate) {
     try {
       if (id) {
         const data = await get(`/tasks/${id}`);
-        task = data.task; comments = data.comments; history = data.history;
+        task = data.task; comments = data.comments; history = data.history; files = data.attachments ?? []; approvals = data.approvals ?? [];
         baseline = pick(task);
         values = structuredClone(baseline);
       }
@@ -230,14 +237,27 @@ function createEditor(id, defaults, onNavigate) {
 
     if (id) {
       const tabs = h('div', { class: 'tabs', role: 'tablist' },
-        tabBtn('details', 'Details'), tabBtn('comments', `Comments (${comments.length})`), tabBtn('history', `History (${history.length})`));
+        tabBtn('details', 'Details'), tabBtn('comments', `Comments (${comments.length})`), tabBtn('files', `Files (${files.length})`), tabBtn('history', `History (${history.length})`));
       body.append(tabs);
+      requestAnimationFrame(() => tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     }
     const panel = h('div', { role: 'tabpanel' });
     body.append(panel);
     if (tab === 'details') renderDetails(panel, ro);
     else if (tab === 'comments') renderComments(panel);
-    else renderHistory(panel);
+    else if (tab === 'files') {
+      renderFiles(panel, {
+        taskId: id, attachments: files, canAdd: !readOnly(),
+        onChange: async (list) => {
+          files = list;
+          const tabEl = body.querySelector('[role="tab"][aria-selected="true"]');
+          if (tabEl) tabEl.textContent = `Files (${files.length})`;
+          try { const fresh = await get(`/tasks/${id}`); history = fresh.history; } catch { /* history refreshes on next open */ }
+          const histTab = [...body.querySelectorAll('[role="tab"]')].find((b) => b.textContent.startsWith('History'));
+          if (histTab) histTab.textContent = `History (${history.length})`;
+        },
+      });
+    } else renderHistory(panel);
     renderFoot();
     renderNote();
   }
@@ -257,6 +277,8 @@ function createEditor(id, defaults, onNavigate) {
   }
 
   function renderDetails(panel, ro) {
+    const ap = approvalCard();
+    if (ap) panel.append(ap);
     const dueInput = h('input', {
       class: 'input', type: 'date', id: 'f-due', name: 'due_date', value: values.due_date ?? '', disabled: ro,
       onchange: (e) => { values.due_date = e.target.value || null; if (!values.due_date) values.due_time = null; changed(); refreshSchedule(); },
@@ -320,6 +342,10 @@ function createEditor(id, defaults, onNavigate) {
       durationSelect('estimate_minutes', 'Estimate', ro),
       timeSpentField(ro),
       dependencyField(ro),
+      h('div', { class: 'section-title full form-section' }, h('span', { class: 'label' }, icon('clock'), 'Time limits')),
+      slaSelect('sla_start_minutes', 'Start within', ro),
+      slaSelect('sla_done_minutes', 'Finish within', ro),
+      slaStatus(),
       h('div', { class: 'field full' }, h('label', { for: 'f-labels' }, 'Labels'), labelInput(ro)),
       h('div', { class: 'field full' },
         h('label', { for: 'f-description' }, 'Description'),
@@ -373,6 +399,103 @@ function createEditor(id, defaults, onNavigate) {
     };
     draw();
     return wrap;
+  }
+
+  function slaSelect(name, label, ro) {
+    const v = values[name];
+    const known = v === null || SLA_CHOICES.some(([m]) => m === v);
+    return h('div', { class: 'field' },
+      h('label', { for: `f-${name}` }, label),
+      h('select', {
+        class: 'select', id: `f-${name}`, name, disabled: ro,
+        onchange: (e) => { values[name] = e.target.value ? Number(e.target.value) : null; setFieldError(e.target, null); changed(); },
+      },
+      h('option', { value: '', selected: v === null }, 'No limit'),
+      SLA_CHOICES.map(([m, l]) => h('option', { value: m, selected: v === m }, l)),
+      known ? null : h('option', { value: v, selected: true }, slaLabel(v))),
+      h('div', { class: 'field-hint' }, 'Counted from when the task was created.'));
+  }
+
+  function slaStatus() {
+    if (!task?.sla?.length) return null;
+    return h('div', { class: 'full sla-status', 'data-testid': 'sla-status' }, task.sla.map((e) => h('span', {
+      class: `chip ${e.state === 'late' ? 'chip-accent chip-strong' : e.state === 'warn' || e.state === 'missed' ? 'chip-accent' : 'chip-brand'}`,
+      title: `Limit: ${fmtDateTime(e.by)}`,
+    }, icon(e.state === 'met' ? 'check' : 'clock'), slaText(e))));
+  }
+
+  // ---------- approvals ----------
+  function approvalCard() {
+    if (!task || task.deleted_at) return null;
+    const latest = approvals[0];
+    const pending = latest?.status === 'pending' ? latest : null;
+    const me = state.me;
+    const canAsk = !pending && task.can?.edit && task.status !== 'done';
+    const canDecide = pending && pending.requested_by !== me.id && (pending.approver_id === me.id || me.role === 'admin');
+    const canCancel = pending && (pending.requested_by === me.id || me.role !== 'member');
+    if (!latest && !canAsk) return null;
+    const STATE = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Rejected', cancelled: 'Request cancelled' };
+    const lines = [];
+    if (latest) {
+      lines.push(h('div', {}, h('b', {}, STATE[latest.status]),
+        latest.status === 'pending' ? ` from ${latest.approver_name}` : latest.decided_by_name ? ` by ${latest.decided_by_name}` : '',
+        h('span', { class: 'muted small' }, ` · ${timeAgo(latest.decided_at ?? latest.created_at)}`)));
+      if (latest.note) lines.push(h('div', { class: 'small' }, h('span', { class: 'muted' }, `${latest.requested_by_name} asked: `), latest.note));
+      if (latest.decision_note) lines.push(h('div', { class: 'small' }, h('span', { class: 'muted' }, `${latest.decided_by_name ?? 'Approver'}: `), latest.decision_note));
+    }
+    const actions = h('div', { class: 'row-gap' },
+      canDecide ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', 'data-testid': 'approve', onclick: () => decide('approved') }, icon('check'), 'Approve') : null,
+      canDecide ? h('button', { class: 'btn btn-sm btn-outline', type: 'button', 'data-testid': 'reject', onclick: () => decide('rejected') }, icon('x'), 'Reject') : null,
+      canCancel && !canDecide ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', 'data-testid': 'cancel-approval', onclick: cancelRequest }, 'Cancel request') : null,
+      canAsk ? h('button', { class: 'btn btn-sm btn-outline', type: 'button', 'data-testid': 'ask-approval', onclick: askApproval }, icon('shield'), latest ? 'Ask again' : 'Ask for approval') : null);
+    const tone = !latest ? '' : latest.status === 'pending' ? ' pending' : latest.status === 'approved' ? ' approved' : latest.status === 'rejected' ? ' rejected' : '';
+    return h('div', { class: `approval-card${tone}`, 'data-testid': 'approval-card' },
+      h('div', { class: 'approval-icon' }, icon('shield')),
+      h('div', { class: 'grow' }, latest ? lines : h('div', { class: 'muted small' }, 'Need a manager to sign off (a purchase, leave, access)? Ask for approval. The task cannot be marked done while it waits.')),
+      actions);
+  }
+
+  async function askApproval() {
+    if (isDirty()) { toast('Save your changes first.', { type: 'error' }); return; }
+    let approvers;
+    try { approvers = (await get('/approvers')).filter((u) => u.id !== state.me.id); } catch (err) { toastError(err); return; }
+    if (!approvers.length) { toast('There is no other manager or admin to approve. An admin can add one on the People page.', { type: 'error' }); return; }
+    const who = h('select', { class: 'select', name: 'approver_id' }, approvers.map((u) => h('option', { value: u.id }, `${u.name} (${u.role})`)));
+    const note = h('textarea', { class: 'textarea', name: 'note', maxlength: 1000, rows: 3, placeholder: 'What needs approving? e.g. "5 laptops for new joiners, total $4,200"' });
+    const go = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+      go.disabled = true;
+      try {
+        await post(`/tasks/${id}/approvals`, { approver_id: Number(who.value), note: note.value });
+        m.close(); toast('Approval requested', { type: 'success' }); emit('tasks-changed'); await reload();
+      } catch (err) { go.disabled = false; if (err.data?.field === 'approver_id') setFieldError(who, err.message); else toastError(err); }
+    } }, icon('shield'), 'Send request');
+    const m = modal({ title: 'Ask for approval', label: 'ask-approval', body: [field('Who should approve?', who), field('Note (optional)', note)],
+      footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), go] });
+  }
+
+  async function decide(decision) {
+    const pending = approvals[0];
+    const note = h('textarea', { class: 'textarea', name: 'decision_note', maxlength: 1000, rows: 3,
+      placeholder: decision === 'rejected' ? 'Why? e.g. "Over budget: get a second quote"' : 'Optional comment' });
+    const go = h('button', { class: `btn ${decision === 'approved' ? 'btn-primary' : 'btn-danger'}`, type: 'button', onclick: async () => {
+      setFieldError(note, null);
+      if (decision === 'rejected' && !note.value.trim()) { setFieldError(note, 'Please say why, so they know what to change.'); note.focus(); return; }
+      go.disabled = true;
+      try {
+        await post(`/approvals/${pending.id}/decide`, { decision, note: note.value });
+        m.close(); toast(decision === 'approved' ? 'Approved' : 'Rejected', { type: 'success' }); emit('tasks-changed'); await reload();
+      } catch (err) { go.disabled = false; toastError(err); }
+    } }, decision === 'approved' ? 'Approve' : 'Reject');
+    const m = modal({ title: decision === 'approved' ? 'Approve this request?' : 'Reject this request?', label: 'decide-approval',
+      body: [pending.note ? h('p', { class: 'muted' }, `${pending.requested_by_name}: ${pending.note}`) : null,
+        field(decision === 'rejected' ? 'Reason' : 'Comment (optional)', note)],
+      footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), go] });
+  }
+
+  async function cancelRequest() {
+    const ok = await confirmDialog({ title: 'Cancel the approval request?', message: 'The approver will no longer see it. This is recorded in history.', confirmLabel: 'Cancel request' });
+    if (!ok) return;
+    try { await post(`/approvals/${approvals[0].id}/cancel`); toast('Request cancelled'); emit('tasks-changed'); await reload(); } catch (err) { toastError(err); }
   }
 
   function durationSelect(name, label, ro) {
@@ -584,10 +707,14 @@ function createEditor(id, defaults, onNavigate) {
       labels: 'Labels', checklist: 'Checklist', recurrence: 'Repeat', start_date: 'Start date', due_time: 'Due time', reminder: 'Reminder',
       estimate_minutes: 'Estimate', spent_minutes: 'Time spent', department: 'Department', location: 'Location', blocked_by: 'Waiting on',
     };
-    const verbs = { created: 'created this task', updated: 'made changes', reverted: 'restored an earlier version', deleted: 'moved it to trash', restored: 'restored it from trash', recurred: 'created it as the next repeat' };
+    const verbs = { created: 'created this task', updated: 'made changes', reverted: 'restored an earlier version', deleted: 'moved it to trash', restored: 'restored it from trash', recurred: 'created it as the next repeat',
+      file_added: 'added a file', file_removed: 'removed a file', file_restored: 'restored a file',
+      approval_requested: 'asked for approval', approval_approved: 'approved the request', approval_rejected: 'rejected the request', approval_cancelled: 'cancelled the approval request' };
     const diffs = (hst.action === 'updated' || hst.action === 'reverted')
       ? Object.entries(hst.changes).map(([k, [a, b]]) => h('div', { class: 'diff' }, `${NAMES[k] ?? k}: `, h('del', {}, fmt(k, a)), ' → ', h('ins', {}, fmt(k, b))))
-      : [];
+      : hst.changes?.file ? [h('div', { class: 'diff' }, icon('paperclip'), ` ${hst.changes.file}`)]
+        : hst.action.startsWith('approval_') ? [hst.changes.approver ? h('div', { class: 'diff' }, `Approver: ${hst.changes.approver}`) : null, hst.changes.note ? h('div', { class: 'diff' }, `“${hst.changes.note}”`) : null]
+          : [];
     return { verb: verbs[hst.action] ?? hst.action, diffs };
   }
 
@@ -650,7 +777,7 @@ function createEditor(id, defaults, onNavigate) {
 
   async function reload() {
     const data = await get(`/tasks/${id}`);
-    task = data.task; comments = data.comments; history = data.history;
+    task = data.task; comments = data.comments; history = data.history; files = data.attachments ?? []; approvals = data.approvals ?? [];
     baseline = pick(task);
     values = structuredClone(baseline);
     store.remove(draftKey);
@@ -689,7 +816,7 @@ function createEditor(id, defaults, onNavigate) {
       store.remove(draftKey);
       emit('tasks-changed');
       const fresh = await get(`/tasks/${id}`);
-      comments = fresh.comments; history = fresh.history;
+      comments = fresh.comments; history = fresh.history; files = fresh.attachments ?? []; approvals = fresh.approvals ?? [];
       render();
       toast('Changes saved', {
         type: 'success',

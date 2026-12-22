@@ -8,12 +8,37 @@ export const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 export const CATEGORIES = ['general', 'it', 'hr', 'finance', 'office', 'security'];
 export const EDITABLE = ['title', 'description', 'status', 'priority', 'category', 'start_date', 'due_date', 'due_time',
   'assignee_id', 'labels', 'checklist', 'recurrence', 'reminder', 'estimate_minutes', 'spent_minutes',
-  'department', 'location', 'blocked_by'];
+  'department', 'location', 'blocked_by', 'sla_start_minutes', 'sla_done_minutes'];
 export const TASK_DEFAULTS = {
   description: '', status: 'todo', priority: 'medium', category: 'general', start_date: null, due_date: null, due_time: null,
   assignee_id: null, labels: [], checklist: [], recurrence: 'none', reminder: 'none', estimate_minutes: null, spent_minutes: 0,
-  department: '', location: '', blocked_by: null,
+  department: '', location: '', blocked_by: null, sla_start_minutes: null, sla_done_minutes: null,
 };
+
+// Time limits ("start within" / "finish within"), counted from when the task was created.
+export const SLA_MAX_MINUTES = 60 * 24 * 365;
+const MIN_MS = 60 * 1000;
+/**
+ * Where a task stands against its time limits. Each entry:
+ * { kind: 'start'|'done', by (ms), state: 'ok'|'warn'|'late'|'met'|'missed' }.
+ * "warn" is the last quarter of the allowed time.
+ */
+export function slaInfo(t, now = Date.now()) {
+  if (!t || t.deleted_at) return null;
+  const out = [];
+  const check = (kind, minutes, finishedAt) => {
+    if (!minutes) return;
+    const by = t.created_at + minutes * MIN_MS;
+    let state;
+    if (finishedAt) state = finishedAt <= by ? 'met' : 'missed';
+    else if (now > by) state = 'late';
+    else state = by - now <= minutes * MIN_MS * 0.25 ? 'warn' : 'ok';
+    out.push({ kind, by, state });
+  };
+  check('start', t.sla_start_minutes, t.started_at ?? (t.status !== 'todo' ? (t.completed_at ?? t.updated_at) : null));
+  check('done', t.sla_done_minutes, t.status === 'done' ? t.completed_at ?? t.updated_at : null);
+  return out.length ? out : null;
+}
 
 export const isValidTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
@@ -83,6 +108,13 @@ export function validateTask(input, { partial = false, db } = {}) {
     if (!Number.isInteger(n) || n < 0 || n > max) fail(key, `${label} must be a whole number of minutes between 0 and ${max}.`);
     out[key] = key === 'estimate_minutes' && n === 0 ? null : n;
   }
+  for (const [key, label] of [['sla_start_minutes', 'Start within'], ['sla_done_minutes', 'Finish within']]) {
+    if (!has(key)) continue;
+    if (input[key] === null || input[key] === '' || input[key] === 0) { out[key] = null; continue; }
+    const n = Number(input[key]);
+    if (!Number.isInteger(n) || n < 5 || n > SLA_MAX_MINUTES) fail(key, `${label} must be between 5 minutes and 1 year.`);
+    out[key] = n;
+  }
   for (const [key, label] of [['department', 'Department'], ['location', 'Location']]) {
     if (!has(key)) continue;
     if (input[key] === null) { out[key] = ''; continue; }
@@ -140,6 +172,14 @@ export function checkTaskRules(db, merged, id = null) {
     fail('start_date', 'Start date must be on or before the due date.');
   }
   if (merged.due_time && !merged.due_date) fail('due_time', 'Set a due date before setting a time.');
+  if (merged.sla_start_minutes && merged.sla_done_minutes && merged.sla_start_minutes > merged.sla_done_minutes) {
+    fail('sla_start_minutes', '"Start within" must not be longer than "Finish within".');
+  }
+  if (id && merged.status === 'done') {
+    const pending = db.prepare(`SELECT u.name FROM approvals a JOIN users u ON u.id = a.approver_id
+      WHERE a.task_id = ? AND a.status = 'pending'`).get(id);
+    if (pending) fail('status', `Waiting for approval from ${pending.name}. It can be marked done once it is approved.`);
+  }
   if (merged.blocked_by) {
     if (id && merged.blocked_by === id) fail('blocked_by', 'A task cannot depend on itself.');
     // Walk the chain: A depends on B depends on ... must never come back to this task.
@@ -186,9 +226,9 @@ export function insertTask(db, data, userId, historyExtra = {}) {
   const now = Date.now();
   const t = { ...TASK_DEFAULTS, ...data };
   const cols = ['title', ...EDITABLE.filter((k) => k !== 'title')];
-  const r = db.prepare(`INSERT INTO tasks (${cols.join(', ')}, created_by, created_at, updated_at, completed_at)
-      VALUES (${cols.map(() => '?').join(',')},?,?,?,?)`).run(
-    ...cols.map((k) => toDb(k, t[k])), userId, now, now, t.status === 'done' ? now : null,
+  const r = db.prepare(`INSERT INTO tasks (${cols.join(', ')}, created_by, created_at, updated_at, completed_at, started_at)
+      VALUES (${cols.map(() => '?').join(',')},?,?,?,?,?)`).run(
+    ...cols.map((k) => toDb(k, t[k])), userId, now, now, t.status === 'done' ? now : null, t.status === 'todo' ? null : now,
   );
   const id = Number(r.lastInsertRowid);
   addHistory(db, id, userId, 'created', { ...t, ...historyExtra });
@@ -209,6 +249,8 @@ export function applyUpdate(db, current, patch, userId, action = 'updated') {
   if (changes.status) {
     sets.push('completed_at = ?');
     vals.push(changes.status[1] === 'done' ? now : null);
+    // Work started: remembered once, for "start within" time limits and reports.
+    if (changes.status[1] !== 'todo' && !current.started_at) { sets.push('started_at = ?'); vals.push(now); }
   }
   sets.push('version = version + 1', 'updated_at = ?');
   vals.push(now, current.id);

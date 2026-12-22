@@ -26,6 +26,7 @@ export async function api(path, { method = 'GET', body, quiet401 = false } = {})
   if (text) { try { data = JSON.parse(text); } catch { data = {}; } }
   if (!res.ok) {
     if (res.status === 401 && !quiet401) emit('session-expired');
+    if (res.status === 403 && data.setup2fa) emit('setup-2fa');
     throw new ApiError(res.status, data.error || `Request failed (${res.status}).`, data);
   }
   return data;

@@ -3,6 +3,7 @@ import { passwordRules } from '../password.js';
 import { h, icon } from '../dom.js';
 import { post } from '../api.js';
 import { setFieldError } from '../ui.js';
+import { renderCodeStep, setupWizard } from '../twofa.js';
 
 function brandSide() {
   return h('aside', { class: 'auth-side' },
@@ -46,7 +47,7 @@ function strength(pw) {
   return s;
 }
 
-export function renderLogin(root, { onSuccess }) {
+export function renderLogin(root, { onSuccess, message }) {
   const email = h('input', { class: 'input', type: 'email', name: 'email', id: 'f-email', autocomplete: 'username', required: true, autofocus: true });
   const pw = passwordInput('password', 'current-password', 'Password');
   const errorBox = h('div', { class: 'banner banner-accent', role: 'alert', hidden: true });
@@ -62,6 +63,13 @@ export function renderLogin(root, { onSuccess }) {
       btn.disabled = true; btn.textContent = 'Signing in…';
       try {
         const res = await post('/auth/login', { email: email.value, password: pw.input.value });
+        if (res.twoFactor) {
+          renderCodeStep(form, {
+            ticket: res.ticket, onSuccess,
+            onRestart: (msg) => renderLogin(root, { onSuccess, message: msg }),
+          });
+          return;
+        }
         onSuccess(res);
       } catch (err) {
         errorBox.replaceChildren(icon('alert'), h('span', {}, err.message));
@@ -79,7 +87,17 @@ export function renderLogin(root, { onSuccess }) {
   btn,
   h('p', { class: 'muted small', style: 'margin:0' }, 'Forgot your password? Ask your admin to reset it.'));
   root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
+  if (message) { errorBox.replaceChildren(icon('alert'), h('span', {}, message)); errorBox.hidden = false; }
   email.focus();
+}
+
+/** Full-page setup when the organisation requires two-step sign-in and this person has not set it up. */
+export function renderForced2fa(root, { user, onDone, onSignOut }) {
+  const card = h('div', { class: 'auth-card auth-card-wide' },
+    h('div', {}, h('h1', {}, 'Set up two-step sign-in'), h('p', { class: 'sub' }, `Signed in as ${user.email}`)),
+    setupWizard({ forced: true, onDone }),
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: onSignOut }, icon('logout'), 'Sign out'));
+  root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, card)));
 }
 
 export function renderSetup(root, { onSuccess }) {

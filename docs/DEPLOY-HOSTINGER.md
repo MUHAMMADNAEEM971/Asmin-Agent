@@ -50,7 +50,7 @@ If it is gone, check `DB_PATH` is set to `~/asmin-data/asmin.db`, then look at t
 
 ## 6. Backups
 
-- Download the `.db` file from the `DB_PATH` folder with the File Manager, on a schedule.
+- Download the `.db` file **and the `attachments` folder** from the `DB_PATH` folder (`~/asmin-data/`) with the File Manager, on a schedule. Files added to tasks are stored in that folder, not inside the database.
 - Or use **Settings → Backup & export** in Opsly (all formats, plus a full JSON backup including the trash).
 
 ## Troubleshooting
@@ -66,3 +66,13 @@ If it is gone, check `DB_PATH` is set to `~/asmin-data/asmin.db`, then look at t
 ## Updating to the Opsly release
 
 The app was renamed from Asmin to Opsly. Keep `DB_PATH=~/asmin-data/asmin.db` as it is: the folder name doesn't matter, and changing it would start an empty database. On the first start the database is upgraded (schema v2); a backup copy `asmin.db.before-v2-<time>.bak` is written next to it first, when it already has tasks.
+
+
+## Updating to release 2 (two-step sign-in, files, approvals, reports)
+
+Nothing to change in hPanel: keep the same environment variables, including `DB_PATH=~/asmin-data/asmin.db`.
+
+- On the first start the database is upgraded to version 3. It only adds new columns and tables; a copy `asmin.db.before-v3-<time>.bak` is saved next to it first.
+- Files added to tasks go into `~/asmin-data/attachments/`, outside the app folder, so a redeploy keeps them.
+- Two-step sign-in is optional until an admin turns on the rule in **Settings → Two-step sign-in**. Turn it on for your own account first. If someone loses their phone and their backup codes, an admin resets it on the **People** page.
+- If **you** (the only admin) lose your phone and backup codes, there is no other admin to reset you. Keep your backup codes safe, or add a second admin.

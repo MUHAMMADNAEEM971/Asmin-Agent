@@ -40,6 +40,9 @@ const TASK_COLUMNS = `
       department       TEXT NOT NULL DEFAULT '',
       location         TEXT NOT NULL DEFAULT '',
       blocked_by       INTEGER,
+      sla_start_minutes INTEGER,
+      sla_done_minutes INTEGER,
+      started_at       INTEGER,
       spawned_next_id  INTEGER,
       version          INTEGER NOT NULL DEFAULT 1,
       created_at       INTEGER NOT NULL,
@@ -153,6 +156,47 @@ export function openDb(dbPath) {
     );
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id);
 
+    -- Organisation-wide settings (e.g. who must use two-step sign-in).
+    CREATE TABLE IF NOT EXISTS settings (
+      key        TEXT PRIMARY KEY,
+      value      TEXT NOT NULL,
+      updated_by INTEGER,
+      updated_at INTEGER NOT NULL
+    );
+
+    -- Files attached to tasks. The bytes live on disk next to the database; rows are never
+    -- hard-deleted by the app (soft delete), so a removed file can be restored.
+    CREATE TABLE IF NOT EXISTS attachments (
+      id          INTEGER PRIMARY KEY,
+      task_id     INTEGER NOT NULL,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      filename    TEXT NOT NULL,
+      mime        TEXT NOT NULL,
+      size        INTEGER NOT NULL,
+      storage_key TEXT NOT NULL UNIQUE,
+      sha256      TEXT NOT NULL,
+      created_at  INTEGER NOT NULL,
+      deleted_at  INTEGER,
+      deleted_by  INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id);
+
+    -- Approval requests on tasks (purchase, leave, access...). One pending request per task.
+    CREATE TABLE IF NOT EXISTS approvals (
+      id            INTEGER PRIMARY KEY,
+      task_id       INTEGER NOT NULL,
+      requested_by  INTEGER NOT NULL REFERENCES users(id),
+      approver_id   INTEGER NOT NULL REFERENCES users(id),
+      status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+      note          TEXT NOT NULL DEFAULT '',
+      decision_note TEXT NOT NULL DEFAULT '',
+      created_at    INTEGER NOT NULL,
+      decided_at    INTEGER,
+      decided_by    INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
+    CREATE INDEX IF NOT EXISTS idx_approvals_approver ON approvals(approver_id, status);
+
     CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
       BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
@@ -169,9 +213,16 @@ export function openDb(dbPath) {
 // Schema version 2 adds scheduling, effort, place and dependency fields to tasks
 // and widens the repeat options. SQLite cannot change a CHECK constraint in place,
 // so the tasks table is rebuilt inside one transaction, after a full backup copy.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  // A v2 database moving to v3: keep a copy first (the v1 path below makes its own).
+  if (cols.includes('due_time') && version < 3 && dbPath !== ':memory:' && db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n > 0) {
+    const backup = `${dbPath}.before-v3-${Date.now()}.bak`;
+    db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
+    console.log(`Database upgraded; a backup of the old version was saved to ${backup}`);
+  }
   if (!cols.includes('due_time')) {
     const count = db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n;
     if (count > 0 && dbPath !== ':memory:') {
@@ -189,8 +240,23 @@ function migrate(db, dbPath) {
       db.exec(TASK_INDEXES);
     });
   }
+  // Version 3: two-step sign-in on users, time limits on tasks. Adding columns is safe in place.
+  addColumns(db, 'users', {
+    totp_secret: 'TEXT',
+    totp_enabled: 'INTEGER NOT NULL DEFAULT 0',
+    totp_last_step: 'INTEGER NOT NULL DEFAULT 0',
+    backup_codes: "TEXT NOT NULL DEFAULT '[]'",
+  });
+  addColumns(db, 'tasks', { sla_start_minutes: 'INTEGER', sla_done_minutes: 'INTEGER', started_at: 'INTEGER' });
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+function addColumns(db, table, columns) {
+  const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  for (const [name, type] of Object.entries(columns)) {
+    if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
 }
 
 const TASK_INDEXES = `

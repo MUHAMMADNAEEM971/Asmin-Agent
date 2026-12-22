@@ -7,12 +7,12 @@ import { bulkAction } from '../actions.js';
 import { defaultsFilters } from './home.js';
 import { EXPORTS } from './import.js';
 
-const FILTER_KEYS = ['q', 'status', 'priority', 'category', 'assignee', 'due', 'department', 'location', 'ids'];
+const FILTER_KEYS = ['q', 'status', 'priority', 'category', 'assignee', 'due', 'department', 'location', 'flag', 'ids'];
 
 export default {
   title: 'All tasks',
   async render(el, ctx) {
-    let filters = { ...defaultsFilters(), department: '', location: '', ...store.get('listFilters', {}), ids: ctx.query?.ids ?? '' };
+    let filters = { ...defaultsFilters(), department: '', location: '', flag: '', ...store.get('listFilters', {}), ids: ctx.query?.ids ?? '' };
     let tasks = [];
     const selected = new Map(); // id -> task
     const listHost = h('div', { 'data-testid': 'task-list' });
@@ -28,7 +28,7 @@ export default {
       oninput: debounce((e) => { filters.q = e.target.value; persist(); load(); }, 250),
     });
 
-    const resetBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { filters = { ...defaultsFilters(), department: '', location: '', ids: '' }; persist(); el.replaceChildren(); this.render(el, { ...ctx, query: {} }); } }, 'Clear filters');
+    const resetBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => { filters = { ...defaultsFilters(), department: '', location: '', flag: '', ids: '' }; persist(); el.replaceChildren(); this.render(el, { ...ctx, query: {} }); } }, 'Clear filters');
     const idsChip = filters.ids ? h('span', { class: 'chip chip-brand' }, `Showing ${filters.ids.split(',').length} selected tasks`) : null;
 
     const queryString = (extra = {}) => {
@@ -47,12 +47,13 @@ export default {
 
     const deptOpts = optionChoices('department', filters.department);
     const locOpts = optionChoices('location', filters.location);
-    const moreFilters = h('details', { class: 'more-filters', open: !!(filters.department || filters.location) },
+    const moreFilters = h('details', { class: 'more-filters', open: !!(filters.department || filters.location || filters.flag) },
       h('summary', { class: 'btn btn-ghost btn-sm' }, icon('filter'), 'More filters'),
       h('div', { class: 'toolbar' },
+        sel('flag', 'Needs attention', [['', 'Any follow-up'], ['late', 'Past a time limit'], ['approval', 'Awaiting approval'], ['blocked', 'Waiting on another task']]),
         deptOpts.length ? sel('department', 'Filter by department', [['', 'Any department'], ...deptOpts.map((o) => [o.value, o.label])]) : null,
         locOpts.length ? sel('location', 'Filter by location', [['', 'Any location'], ...locOpts.map((o) => [o.value, o.label])]) : null,
-        !deptOpts.length && !locOpts.length ? h('span', { class: 'muted small' }, 'Add departments or locations to tasks to filter by them.') : null));
+        null));
 
     // ----- bulk bar -----
     const bulkCount = h('b', {});

@@ -8,3 +8,5 @@ Rules for this repo:
 - Never weaken data safety: task updates must send `version`, history and audit stay append-only, deletes are soft by default.
 - Before you commit, run `npm run test:unit` and `npm run test:e2e` (6 device profiles). Add a positive **and** a negative test for every new feature.
 - Test passwords must pass the password policy: at least 10 characters, letters and numbers, and no part of the email name.
+- New API areas go in their own module under `server/routes/` (see twofa, attachments, approvals, reports) instead of growing `server/app.js`.
+- Database changes: add columns/tables in `migrate()` in `server/db.js` (only add, never drop), bump `SCHEMA_VERSION`, and keep the backup-before-upgrade step.
