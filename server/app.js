@@ -936,7 +936,10 @@ export function createApp({
   app.use(express.static(path.join(__dirname, '..', 'public'), {
     index: 'index.html',
     setHeaders: (res, file) => {
-      if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+      // The app has no build step, so file names never change between releases. "no-cache" makes
+      // browsers and hosting caches check for a new copy every time (a cheap 304 when nothing changed),
+      // so a new release (for example new theme colours) shows up without a hard refresh.
+      if (/\.(html|css|js|mjs|webmanifest|svg)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
     },
   }));
 

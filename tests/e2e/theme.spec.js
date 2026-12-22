@@ -51,3 +51,25 @@ test.describe('Brand colours: Electric blue + Lime', () => {
     expect(css.color).toBe('rgb(255, 255, 255)');
   });
 });
+
+test.describe('New releases reach browsers without a hard refresh', () => {
+  test('styles, scripts, icon and manifest tell caches to check for a new copy', async ({ page }) => {
+    test.skip(test.info().project.name !== 'Desktop 1440', 'HTTP header check; one device is enough');
+    for (const url of ['/', '/css/app.css', '/js/main.js', '/js/views/home.js', '/icons/icon.svg', '/manifest.webmanifest']) {
+      const res = await page.request.get(url);
+      expect(res.status(), url).toBe(200);
+      expect(res.headers()['cache-control'], url).toBe('no-cache');
+      expect(res.headers()['etag'], url).toBeTruthy();
+    }
+    // An unchanged file is answered cheaply with 304, so checking costs almost nothing.
+    const first = await page.request.get('/css/app.css');
+    const again = await page.request.get('/css/app.css', { headers: { 'If-None-Match': first.headers()['etag'] } });
+    expect(again.status()).toBe(304);
+  });
+
+  test('NEGATIVE: private data is still never cached at all', async ({ page }) => {
+    test.skip(test.info().project.name !== 'Desktop 1440', 'HTTP header check; one device is enough');
+    expect((await page.request.get('/api/tasks')).headers()['cache-control']).toBe('no-store');
+    expect((await page.request.get('/api/auth/me')).headers()['cache-control']).toBe('no-store');
+  });
+});
