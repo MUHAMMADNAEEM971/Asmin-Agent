@@ -2,7 +2,7 @@
 
 A secure, easy-to-use web app where company admins (IT, HR, office, finance) plan, assign and track their work. It works on laptops and phones, and can be installed on a phone's home screen like an app.
 
-Theme: two brand colours, **Indigo** `#4338ca` for actions and trust, and **Amber** `#f59e0b` for things that need attention. Light and dark mode are included.
+Theme: two brand colours, **Electric blue** `#2432dd` for actions and trust, and **Lime** `#abfb4e` for highlights and things that need attention. Light and dark mode are included.
 
 | Laptop | Phone |
 |---|---|
@@ -44,7 +44,7 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 
 **Task management**
 - List, Board and Calendar views.
-- **Board (Kanban):** tasks are cards in columns (To do → In progress → Review → Done). Drag a card to change it (or use ⋯ on phones). Group by status, priority, person or category; a column with more than 8 open cards turns amber. A "What is the Board?" note explains it in the app.
+- **Board (Kanban):** tasks are cards in columns (To do → In progress → Review → Done). Drag a card to change it (or use ⋯ on phones). Group by status, priority, person or category; a column with more than 8 open cards gets a green top line. A "What is the Board?" note explains it in the app.
 - **Calendar:** Month, Week and Agenda views. Busy days are shaded, tasks are coloured by priority, overdue days are marked. Drag a task to another day to reschedule it (with Undo), drag a task from the "No due date" tray to plan it, and download the visible period as an `.ics` calendar file.
 - **Task form:** status, priority, assignee, category, due date + time, start date, repeat, reminder, department, location, time estimate, time spent, "blocked by" another task, labels, description, checklist, comments. Category, department and location lists can be extended from the form ("+ Add new…") and managed in Settings.
 - Repeating tasks: daily, every weekday, weekly, every 2 weeks, monthly, every 3 months, yearly. The next task is created exactly once.

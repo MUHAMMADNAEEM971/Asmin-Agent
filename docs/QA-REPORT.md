@@ -7,7 +7,7 @@
 | Suite | Result |
 |---|---|
 | Unit tests (`node:test`) | **33 / 33 passed** |
-| End-to-end tests (Playwright), release 2 | **642 passed, 0 failed**, 97 skipped on purpose |
+| End-to-end tests (Playwright), release 2 | **660 passed, 0 failed**, 97 skipped on purpose |
 | Database upgrade from the live version (v2 → v3) | **All tasks, history, audit and comments identical**; backup copy written; sign-in works |
 | End-to-end tests, Opsly release 1 | 522 passed, 0 failed, 97 skipped on purpose |
 | New feature + device specs repeated twice (stability check) | **429 passed, 0 failed** |
@@ -135,7 +135,7 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Tiles and charts appear with a legend and a table view; changing the period works; CSV and Excel download; the CSV has the right sections.
 - ✅ Admin exports the audit log as CSV and Excel, filtered by activity; the export is itself recorded.
 - ⛔ Bad period, format, dates or filter → 400; "From" after "To" is caught in the form. ⛔ Members get 403 and see "Managers and admins only"; managers see reports but can't export the audit log; signed out → 401.
-- Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30). Amber on white is under 3:1 contrast, so every bar has a value label and every chart has a table view.
+- Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30; blue `#2432dd` + deeper lime `#5f9e14` pass contrast on white, and `#6f78f5` + `#70aa28` on dark). Every bar also has a value label and every chart has a table view.
 
 ### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`, `tests/unit/totp.test.js`, `tests/unit/workflow.test.js`)
 - Authenticator codes match the official RFC 6238 / RFC 4226 test values; ±1 step drift; replay refused; backup codes are unique and hashed.
@@ -172,6 +172,7 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 | 17 | Medium | iPhone SE: with four tabs (Details, Comments, Files, History) the last tab was cut off. | Tabs are tighter on small screens, scroll sideways, and the active tab scrolls into view. |
 | 18 | Medium | Reports: bar-chart text shrank to ~9 px on half-width cards, and the y-axis showed rounded labels (3, 8). | Charts are drawn at the card's real width and redraw on resize; axis steps are whole numbers. |
 | 19 | Low | Reports: the sub-line on the indigo "Completed" tile was unreadable. | It now uses the tile's text colour. |
+| 22 | Design | New brand colours: Electric blue + Lime (from the owner's reference). Bright lime fails contrast as text or thin lines on white, so it is used as a fill under dark text; green text and lines use deeper lime shades. All contrast pairs checked (text ≥ 4.5:1, lines ≥ 3:1). | Theme tokens, app icon, sign-in page, charts and PDF/Word/Excel exports updated. |
 | 21 | Medium (accessibility) | Dark mode: the "+N more" link on the busiest calendar day had too little contrast (found by the axe check once more tasks were on one day). | It uses the stronger secondary text colour. |
 | 20 | Low (safety) | Upgrading to schema v3 made no backup copy (it only adds columns, but a copy costs little). | A `before-v3` backup is written once when tasks exist. |
 

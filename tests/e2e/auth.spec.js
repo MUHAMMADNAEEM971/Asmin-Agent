@@ -155,14 +155,14 @@ test.describe('Sessions', () => {
 test.describe('Sign-in page layout in dark mode', () => {
   test.use({ ...ANON, colorScheme: 'dark' });
 
-  test('the brand panel stays deep indigo, so its white text is readable', async ({ page }) => {
+  test('the brand panel stays deep blue, so its white text is readable', async ({ page }) => {
     test.skip(page.viewportSize().width <= 900, 'The brand panel is hidden on small screens');
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     const bg = await page.locator('.auth-side').evaluate((el) => getComputedStyle(el).backgroundImage);
-    expect(bg).toContain('rgb(67, 56, 202)');
-    // NEGATIVE: the lighter dark-theme indigo (#8b93ff) must not be used behind white text.
-    expect(bg).not.toContain('rgb(139, 147, 255)');
+    expect(bg).toContain('rgb(36, 50, 221)');
+    // NEGATIVE: the lighter dark-theme blue (#8c94ff) must not be used behind white text.
+    expect(bg).not.toContain('rgb(140, 148, 255)');
   });
 
   test('the heading and the line under it do not overlap', async ({ page }) => {

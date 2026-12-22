@@ -27,7 +27,7 @@ export function applyTheme(pref) {
   localStorage.setItem('opsly:theme', pref);
   const dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0e1020' : '#4338ca');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0e1020' : '#2432dd');
 }
 function toggleTheme() {
   applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');

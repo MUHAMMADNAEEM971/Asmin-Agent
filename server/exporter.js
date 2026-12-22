@@ -162,8 +162,8 @@ function toPdf(tasks, ctx, title) {
     });
     doc.registerFont('body', path.join(FONT_DIR, 'DejaVuSans.ttf'));
     doc.registerFont('bold', path.join(FONT_DIR, 'DejaVuSans-Bold.ttf'));
-    const INDIGO = '#4338ca';
-    const AMBER = '#f59e0b';
+    const BLUE = '#2432dd';
+    const LIME = '#5f9e14'; // the deeper lime: the bright one is too faint on white paper
     const left = doc.page.margins.left;
     const width = doc.page.width - left - doc.page.margins.right;
     const cols = [
@@ -177,14 +177,14 @@ function toPdf(tasks, ctx, title) {
       { h: 'Labels', w: 0.11, v: (t) => t.labels.map((l) => `#${l}`).join(' ') },
     ];
     // Header band
-    doc.rect(0, 0, doc.page.width, 64).fill(INDIGO);
+    doc.rect(0, 0, doc.page.width, 64).fill(BLUE);
     doc.fill('#ffffff').font('bold').fontSize(18).text('Opsly', left, 18, { continued: true }).font('body').fontSize(12).text(`   ${title}`, { baseline: 'alphabetic' });
     doc.fontSize(9).text(`Exported ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC · ${tasks.length} task${tasks.length === 1 ? '' : 's'}${ctx.filterSummary ? ` · ${ctx.filterSummary}` : ''}`, left, 42);
     let y = 80;
     const drawHeader = () => {
       doc.rect(left, y, width, 20).fill('#eef0ff');
       let x = left;
-      doc.fill(INDIGO).font('bold').fontSize(8.5);
+      doc.fill(BLUE).font('bold').fontSize(8.5);
       for (const c of cols) { doc.text(c.h, x + 4, y + 6, { width: c.w * width - 8, lineBreak: false }); x += c.w * width; }
       y += 22;
     };
@@ -195,7 +195,7 @@ function toPdf(tasks, ctx, title) {
       const hgt = Math.max(16, ...cells.map((v, j) => doc.heightOfString(v || ' ', { width: cols[j].w * width - 8 }))) + 6;
       if (y + hgt > doc.page.height - doc.page.margins.bottom - 14) { doc.addPage(); y = doc.page.margins.top; drawHeader(); doc.font('body').fontSize(8.5); }
       if (i % 2) doc.rect(left, y - 1, width, hgt).fill('#f6f7fb');
-      if (t.priority === 'urgent' || t.priority === 'high') doc.rect(left, y - 1, 3, hgt).fill(AMBER);
+      if (t.priority === 'urgent' || t.priority === 'high') doc.rect(left, y - 1, 3, hgt).fill(LIME);
       let x = left;
       cells.forEach((v, j) => {
         doc.fill(t.status === 'done' ? '#5b6077' : '#171a2c').font(j === 0 ? 'bold' : 'body').text(v, x + 4 + (j === 0 ? 2 : 0), y + 3, { width: cols[j].w * width - 8 });
@@ -217,7 +217,7 @@ function toPdf(tasks, ctx, title) {
 async function toDocx(tasks, ctx, title) {
   const cell = (text, { bold = false, head = false, w } = {}) => new TableCell({
     width: w ? { size: w, type: WidthType.PERCENTAGE } : undefined,
-    shading: head ? { type: ShadingType.CLEAR, color: 'auto', fill: '4338CA' } : undefined,
+    shading: head ? { type: ShadingType.CLEAR, color: 'auto', fill: '2432DD' } : undefined,
     children: [new Paragraph({ children: [new TextRun({ text: String(text ?? ''), bold: bold || head, color: head ? 'FFFFFF' : undefined, size: 18 })] })],
   });
   const head = ['Title', 'Status', 'Priority', 'Due', 'Assignee', 'Category', 'Checklist progress'];
@@ -243,7 +243,7 @@ async function toDocx(tasks, ctx, title) {
     sections: [{
       properties: { page: { size: { orientation: PageOrientation.LANDSCAPE } } },
       children: [
-        new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: 'Opsly', color: '4338CA', bold: true }), new TextRun(` · ${title}`)] }),
+        new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: 'Opsly', color: '2432DD', bold: true }), new TextRun(` · ${title}`)] }),
         new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text: `Exported ${new Date().toISOString().slice(0, 10)} · ${tasks.length} task${tasks.length === 1 ? '' : 's'}${ctx.filterSummary ? ` · ${ctx.filterSummary}` : ''}`, color: '5B6077' })] }),
         new Paragraph(''),
         table,

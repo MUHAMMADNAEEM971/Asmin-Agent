@@ -12,7 +12,7 @@ Opsly (renamed from Asmin; the user chose the name) is a secure admin task-manag
 - Screenshots: `docs/screenshots/`
 
 ## 2. What the user asked for (requirements to keep)
-1. An advanced but **easy for beginners** UI/UX, with a **2-colour theme**: Indigo `#4338ca` and Amber `#f59e0b` (plus neutral greys; dark mode uses the same two colours).
+1. An advanced but **easy for beginners** UI/UX, with a **2-colour theme**: Electric blue `#2432dd` and Lime `#abfb4e` (plus neutral greys; dark mode uses the same two colours). Changed from Indigo + Amber on 2026-12-22 at the owner's request, to match a blue-and-lime reference.
 2. **No data loss and no history loss.**
 3. Works on **laptop and mobile**, like other apps.
 4. Every task scenario has its own real, working feature. "No copy paste" was read as "no placeholder or copied features". **Not confirmed with the user.** They may have meant blocking copy and paste in the app.
@@ -100,7 +100,7 @@ npm run test:e2e
 - **Phones** (screens 900 px wide or less) get the bottom nav + **+** button. Laptops get the sidebar + quick-add bar.
 
 ## 6. QA status
-- Last full run (release 2): **642 passed, 0 failed, 97 skipped on purpose**; unit 33/33. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
+- Last full run (release 2): **660 passed, 0 failed, 97 skipped on purpose**; unit 33/33. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
 - Device profiles: Desktop 1440, Laptop 1280, iPad gen 7, Pixel 7, iPhone 14, iPhone SE (320 px).
 - **Only Chromium** exists in the build environment. iOS sizes are emulated on Chromium, and real WebKit and Firefox have **not** been run.
 - 10 defects were found and fixed; see the QA report. The most important was the new-task title box grabbing focus after every redraw, which caused early saves.

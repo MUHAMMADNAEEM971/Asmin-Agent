@@ -30,7 +30,7 @@ export default {
           h('li', {}, h('b', {}, 'Columns are stages. '), 'To do → In progress → Review → Done. Each card sits in the column that matches its status.'),
           h('li', {}, h('b', {}, 'Drag to update. '), 'Drag a card to another column and the task is saved with the new value. A toast lets you undo it. On phones, use the ⋯ button on a card.'),
           h('li', {}, h('b', {}, 'Group differently. '), 'Use "Group by" to see columns by priority, by person (who is overloaded?) or by category. Dragging then changes that field.'),
-          h('li', {}, h('b', {}, 'Watch the limits. '), `A column with more than ${WIP_LIMIT} open cards turns amber: finish work before starting more.`)),
+          h('li', {}, h('b', {}, 'Watch the limits. '), `A column with more than ${WIP_LIMIT} open cards gets a green line on top: finish work before starting more.`)),
         h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => { explainer.open = false; store.set('boardExplained', true); } }, 'Got it')));
     explainer.addEventListener('toggle', () => { if (!explainer.open) store.set('boardExplained', true); });
 
