@@ -145,7 +145,8 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ⛔ Importing the same file again finds every row "already in Opsly" and the Import button stays off. ⛔ A file without expense headings shows "No expense table found".
 - ⛔ The form refuses an empty amount and details; a stale edit gets 409 and keeps the saved amount; a negative amount gets 400; an overspent fund is flagged "Overspent".
 - ✅ A receipt photo is attached. ⛔ A file that only pretends to be a PNG is refused.
-- ✅ CSV and Excel export with a running balance column (CSV checked cell by cell).
+- ✅ CSV, Excel and PDF export with a running balance column (CSV checked cell by cell; the PDF is read back in a unit test: summary, categories, first and last entry, no blank pages). ⛔ Unknown format or "From" after "To" → 400; unknown fund → 404.
+- Fixed while adding the PDF: the page-number footer pushed every PDF page onto an extra blank page (also in the task PDF export).
 - ⛔ Members don't see Expenses in the menu, see "Managers and admins only", and get 403 from the API.
 - Accessibility (axe, light and dark) now also covers the Expenses and Reports pages on every device. This found two issues, both fixed: an empty-state button without a name, and chart bars with a label but no role.
 - Checked by hand with the owner's real petty cash file (kept private, not committed): every table's balance matched the sheet, and a second import added nothing.

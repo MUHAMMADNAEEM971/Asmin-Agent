@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HttpError, csvCell, isValidDate } from '../tasks.js';
 import { readXlsxSheets, writeXlsx } from '../xlsx.js';
+import { expensesPdf } from '../expensePdf.js';
 import { parseCsv } from '../importer.js';
 import { checkUpload, TYPES } from './attachments.js';
 import {
@@ -442,17 +443,40 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
   // ---------- export ----------
   app.get('/api/expenses/export', ...staff, awrap(async (req, res) => {
     const format = req.query.format;
-    if (!['csv', 'xlsx'].includes(format)) throw new HttpError(400, 'Choose CSV or Excel.');
+    if (!['csv', 'xlsx', 'pdf'].includes(format)) throw new HttpError(400, 'Choose CSV, Excel or PDF.');
     const fundIds = fundIdsOf(req.query);
     const from = dateOf(req.query.from, 'From');
     const to = dateOf(req.query.to, 'To');
-    const rows = ledger(fundIds).filter((e) => (!from || e.date >= from) && (!to || e.date <= to));
+    if (from && to && from > to) throw new HttpError(400, '"From" must be on or before "To".');
+    const all = ledger(fundIds);
+    const rows = all.filter((e) => (!from || e.date >= from) && (!to || e.date <= to));
     const label = Object.fromEntries(EXPENSE_CATEGORIES.map((c) => [c.value, c.label]));
     const header = ['Date', 'Fund', 'Type', 'Details', 'Category', 'Quantity', 'Spent', 'Received', 'Balance', 'Vendor', 'Paid by', 'Note', 'Added by'];
     const data = rows.map((e) => [e.date, e.fund_name, e.kind === 'expense' ? 'Spent' : 'Received', e.details, e.kind === 'expense' ? label[e.category] ?? e.category : '',
       e.quantity, e.kind === 'expense' ? e.amount / 100 : '', e.kind === 'received' ? e.amount / 100 : '', e.balance / 100, e.vendor, e.method, e.note, e.created_by_name ?? '']);
     audit(req, 'export.expenses', null, { format, count: rows.length, from, to });
     const name = `opsly-expenses-${from ?? 'start'}-to-${to ?? new Date().toISOString().slice(0, 10)}`;
+    if (format === 'pdf') {
+      const fundRows = db.prepare(`SELECT id, name FROM cash_funds WHERE id IN (${fundIds.map(() => '?').join(',') || 'NULL'}) ORDER BY name`).all(...fundIds).map((f) => {
+        const mine = all.filter((e) => e.fund_id === f.id);
+        const before = mine.filter((e) => from && e.date < from).at(-1);
+        const inRange = rows.filter((e) => e.fund_id === f.id);
+        const opening = before?.balance ?? 0;
+        const received = inRange.filter((e) => e.kind === 'received').reduce((a, e) => a + e.amount, 0);
+        const spent = inRange.filter((e) => e.kind === 'expense').reduce((a, e) => a + e.amount, 0);
+        return { name: f.name, opening, received, spent, closing: opening + received - spent };
+      });
+      const byCat = {};
+      for (const e of rows) if (e.kind === 'expense') byCat[e.category] = (byCat[e.category] ?? 0) + e.amount;
+      const categories = Object.entries(byCat).map(([k, amount]) => ({ label: label[k] ?? k, amount })).sort((a, b) => b.amount - a.amount);
+      const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const wholeMonth = from && to && from.slice(0, 7) === to.slice(0, 7) && from.endsWith('-01');
+      const title = wholeMonth ? monthName(from.slice(0, 7)) : (from || to ? `${from ?? 'start'} to ${to ?? 'today'}` : 'All time');
+      const pdf = await expensesPdf({ title, fundLabel: fundRows.length === 1 ? fundRows[0].name : 'All funds', rows, funds: fundRows, categories, categoryLabel: (c) => label[c] ?? c });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${name}.pdf"`);
+      return res.send(pdf);
+    }
     if (format === 'csv') {
       const cell = (v) => (typeof v === 'number' ? String(v) : csvCell(v));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');

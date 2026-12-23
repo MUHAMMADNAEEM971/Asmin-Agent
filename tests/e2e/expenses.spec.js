@@ -154,7 +154,7 @@ test.describe('Expenses', () => {
     await expect(editor(page).getByTestId('xp-receipts')).not.toContainText('fake.png');
   });
 
-  test('exports Excel and CSV with a running balance', async ({ page }) => {
+  test('exports Excel, CSV and PDF with a running balance', async ({ page }) => {
     const api = await apiFor(page);
     const fund = await newFund(api);
     await api.post('/expenses', { fund_id: fund.id, kind: 'received', date: localDate(0), details: 'Top up', amount: 1000 });
@@ -166,6 +166,19 @@ test.describe('Expenses', () => {
     await page.getByTestId('xp-export').click();
     const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Download Excel' }).click()]);
     expect(dl.suggestedFilename()).toMatch(/^opsly-expenses-.*\.xlsx$/);
+    await page.getByTestId('xp-export').click();
+    const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Download PDF' }).click()]);
+    expect(pdf.suggestedFilename()).toMatch(/^opsly-expenses-.*\.pdf$/);
+    const res = await page.request.get(`/api/expenses/export?format=pdf&fund=${fund.id}`);
+    expect(res.headers()['content-type']).toBe('application/pdf');
+    expect((await res.body()).subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  test('NEGATIVE: export refuses an unknown format, dates the wrong way round and a missing fund', async ({ page }) => {
+    const api = await apiFor(page);
+    expect((await api.get('/expenses/export?format=docx')).status).toBe(400);
+    expect((await api.get('/expenses/export?format=pdf&from=2026-12-10&to=2026-12-01')).status).toBe(400);
+    expect((await api.get('/expenses/export?format=pdf&fund=999999')).status).toBe(404);
   });
 });
 

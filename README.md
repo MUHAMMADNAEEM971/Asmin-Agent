@@ -63,7 +63,7 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - Add receipts, contracts, screenshots and forms to a task (drag and drop or tap to choose): images, PDF, Word, Excel, PowerPoint, text, CSV and ZIP, up to 10 MB each. Images show a preview. Removing a file can be undone, and removed files can be brought back later.
 
 **Expenses (petty cash)**
-- For managers and admins: keep each cash fund (for example office petty cash and the lunch fund) with what was spent, what came in and the balance now. Add an expense or cash received in a few taps, attach a receipt photo, and see spending by category and month. Import your existing petty cash Excel sheets as they are (Opsly checks the running balance against your sheet and never adds the same row twice), and export to Excel or CSV. Edits keep a history, and removed entries can be brought back.
+- For managers and admins: keep each cash fund (for example office petty cash and the lunch fund) with what was spent, what came in and the balance now. Add an expense or cash received in a few taps, attach a receipt photo, and see spending by category and month. Import your existing petty cash Excel sheets as they are (Opsly checks the running balance against your sheet and never adds the same row twice), and export to Excel, CSV or a printable PDF report (summary per fund, spending by category, every entry with its balance). Edits keep a history, and removed entries can be brought back.
 
 **Reports**
 - For managers and admins: completed vs created per week, overdue by person and category, median time to finish, on-time rate, time limits met and approvals waiting, for the last 7 days to 12 months. Download as CSV or Excel. Every chart can also be shown as a table.

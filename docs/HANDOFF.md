@@ -74,7 +74,7 @@ npm run test:e2e
 ```
 
 - `npm start` serves http://127.0.0.1:3000. Environment variables: PORT, HOST, DB_PATH, COOKIE_SECURE=1, TRUST_PROXY=1.
-- `npm run test:unit` runs 43 tests.
+- `npm run test:unit` runs 44 tests.
 - `npm run test:e2e` runs the Playwright suite (~2 min) on 6 device profiles.
 
 - On the first visit (empty database) the app shows a **Setup** screen that creates the first admin. After that there is no public sign-up; admins add people.
@@ -104,6 +104,7 @@ npm run test:e2e
 - **Expenses** (managers + admins only; members get 403 and no nav entry). Schema **v4** adds `cash_funds`, `expenses`, `expense_history` (append-only triggers) and `expense_receipts`; backup `before-v4-<ts>.bak` first. Money is stored as **integer paisa** (`amount > 0`, `kind` = expense/received); the UI shows whole rupees "Rs 1,234". Edits need `version` (409 on mismatch), deletes are soft with Undo and a "Removed entries" list. Balance = received − spent per fund, shown with a running balance per row.
   - **Import** reads cash-book sheets as they are: headings Date / Details / Quantity / Expense / Cash Received / Balance (synonyms allowed), several tables side by side, title from the row above. "Balance" rows are openings, not money. Total rows, undated rows ("Need budget" plans) and rows with both columns are skipped and listed. The running balance is re-checked against the sheet. Re-importing adds nothing (duplicates matched as a multiset per fund on date+kind+amount+details). If a table's opening balance doesn't match Opsly, one "Opening balance adjustment" entry is added.
   - Receipts: images/PDF, 10 per entry, stored in `attachments/receipts/` next to the DB, same content checks as task files.
+  - Export: CSV, Excel and PDF (`server/expensePdf.js`: summary per fund with opening/closing balance for the chosen period, spent by category, entries). PDF footers must set `doc.page.margins.bottom = 0` first, or pdfkit adds a blank page per footer.
   - Categories are fixed (`EXPENSE_CATEGORIES` in cashbook.js) and guessed from the details on import.
   - Chart colours reuse `--chart-1/2`. The round **+** button is hidden on the Expenses page (it adds tasks).
 - **Phones** (screens 900 px wide or less) get the bottom nav + **+** button. Laptops get the sidebar + quick-add bar.

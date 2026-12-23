@@ -207,6 +207,7 @@ function toPdf(tasks, ctx, title) {
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i += 1) {
       doc.switchToPage(i);
+      doc.page.margins.bottom = 0; // the footer sits below the margin; without this pdfkit starts a blank page
       doc.fill('#5b6077').font('body').fontSize(8).text(`Page ${i + 1} of ${range.count}`, left, doc.page.height - 24, { width, align: 'right', lineBreak: false });
     }
     doc.end();

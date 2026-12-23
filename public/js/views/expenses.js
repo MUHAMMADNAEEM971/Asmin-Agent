@@ -50,6 +50,7 @@ export default {
         h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'xp-export', onclick: (e) => popupMenu(e.currentTarget, [
           { label: 'Download Excel', icon: 'download', onClick: () => exportAs('xlsx') },
           { label: 'Download CSV', icon: 'download', onClick: () => exportAs('csv') },
+          { label: 'Download PDF', icon: 'download', onClick: () => exportAs('pdf') },
         ]) }, icon('download'), 'Export'),
         h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'xp-add-received', onclick: () => editor({ kind: 'received' }) }, icon('plus'), 'Cash received'),
         h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'xp-add', onclick: () => editor({ kind: 'expense' }) }, icon('plus'), 'Add expense')));
@@ -91,7 +92,7 @@ export default {
       for (const [k, v] of Object.entries(extra)) if (v) p.set(k, v);
       return p.toString();
     };
-    const exportAs = (format) => { download(`/api/expenses/export?${query({ format })}`); toast(`Downloading expenses (${format === 'csv' ? 'CSV' : 'Excel'})…`); };
+    const exportAs = (format) => { download(`/api/expenses/export?${query({ format })}`); toast(`Downloading expenses (${{ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' }[format]})…`); };
 
     async function load() {
       body.replaceChildren(loading());

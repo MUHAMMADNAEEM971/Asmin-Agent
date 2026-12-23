@@ -149,3 +149,26 @@ test('schema v4: upgrading keeps every row, writes one backup, and expense histo
   fs.rmSync(dir, { recursive: true, force: true });
   assert.ok(DatabaseSync);
 });
+
+test('expensesPdf: summary, categories and entries are in the PDF; no blank pages', async () => {
+  const { expensesPdf, fmtRs } = await import('../../server/expensePdf.js');
+  const { extractText, getDocumentProxy } = await import('unpdf');
+  assert.equal(fmtRs(123456), 'Rs 1,234.56');
+  assert.equal(fmtRs(-500000), '−Rs 5,000');
+  const rows = [];
+  let bal = 0;
+  for (let i = 0; i < 60; i += 1) {
+    const kind = i % 10 === 0 ? 'received' : 'expense';
+    const amount = kind === 'received' ? 2000000 : 150000;
+    bal += kind === 'received' ? amount : -amount;
+    rows.push({ date: `2026-12-${String((i % 28) + 1).padStart(2, '0')}`, fund_name: 'Office', kind, amount, balance: bal, details: `Row ${i}`, category: 'kitchen', quantity: '', vendor: '' });
+  }
+  const pdf = await expensesPdf({ title: 'December 2026', fundLabel: 'Office', rows, categoryLabel: () => 'Kitchen & grocery',
+    funds: [{ name: 'Office', opening: 0, received: 12000000, spent: 8100000, closing: 3900000 }], categories: [{ label: 'Kitchen & grocery', amount: 8100000 }] });
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  const doc = await getDocumentProxy(new Uint8Array(pdf));
+  const { text } = await extractText(doc, { mergePages: false });
+  assert.ok(text.every((t) => t.replace(/Page \d+ of \d+/, '').trim().length > 0), 'every page has content');
+  const all = text.join('\n');
+  for (const s of ['Expenses · December 2026', 'Rs 39,000', 'Kitchen & grocery', 'Row 0', 'Row 59', `Page ${text.length} of ${text.length}`]) assert.ok(all.includes(s), s);
+});
