@@ -1,5 +1,6 @@
 // Minimal, dependency-light Excel (.xlsx) reader and writer built on JSZip.
-// Reader: first non-empty worksheet -> array of rows (arrays of strings/numbers/booleans).
+// Reader: first non-empty worksheet -> array of rows (arrays of strings/numbers/booleans),
+// or every worksheet with its name (readXlsxSheets).
 // Writer: one worksheet with a bold, frozen header row, column widths and auto filter.
 import JSZip from 'jszip';
 
@@ -42,47 +43,85 @@ function colName(i) {
 const runText = (xml) => decode((xml.replace(/<rPh[\s\S]*?<\/rPh>/g, '').match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g) || [])
   .map((t) => t.replace(/^<t(?:\s[^>]*)?>/, '').replace(/<\/t>$/, '')).join(''));
 
-export async function readXlsx(buffer, { maxRows = 5000, maxCols = 100 } = {}) {
-  const zip = await loadZip(buffer);
+async function sharedStrings(zip) {
   const strings = [];
   const sst = zip.file('xl/sharedStrings.xml');
   if (sst) {
     const xml = await sst.async('string');
     for (const m of xml.matchAll(/<si>([\s\S]*?)<\/si>/g)) strings.push(runText(m[1]));
   }
-  // Sheet order comes from the workbook; fall back to file names.
-  const sheetFiles = Object.keys(zip.files).filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f))
-    .sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
+  return strings;
+}
+
+function parseSheet(xml, strings, { maxRows, maxCols }) {
+  const rows = [];
+  for (const rm of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    if (rows.length >= maxRows + 1) break;
+    const row = [];
+    for (const cm of (rm[1] || '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = cm[1];
+      const inner = cm[2] || '';
+      const ref = /\br="([A-Z]+)\d+"/.exec(attrs)?.[1];
+      const idx = ref ? colIndex(ref) : row.length;
+      if (idx >= maxCols) continue;
+      const type = /\bt="(\w+)"/.exec(attrs)?.[1];
+      const v = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+      let val = '';
+      if (type === 's') val = strings[Number(v)] ?? '';
+      else if (type === 'inlineStr') val = runText(inner);
+      else if (type === 'str' || type === 'e') val = v !== undefined ? decode(v) : '';
+      else if (type === 'b') val = v === '1';
+      else if (v !== undefined) val = Number(v);
+      while (row.length < idx) row.push('');
+      row[idx] = val;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+const sheetFilesOf = (zip) => Object.keys(zip.files).filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f))
+  .sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
+
+export async function readXlsx(buffer, { maxRows = 5000, maxCols = 100 } = {}) {
+  const zip = await loadZip(buffer);
+  const strings = await sharedStrings(zip);
+  const sheetFiles = sheetFilesOf(zip);
   if (!sheetFiles.length) throw new Error('No worksheet found in this Excel file.');
   for (const file of sheetFiles) {
-    const xml = await zip.file(file).async('string');
-    const rows = [];
-    for (const rm of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
-      if (rows.length >= maxRows + 1) break;
-      const row = [];
-      for (const cm of (rm[1] || '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-        const attrs = cm[1];
-        const inner = cm[2] || '';
-        const ref = /\br="([A-Z]+)\d+"/.exec(attrs)?.[1];
-        const idx = ref ? colIndex(ref) : row.length;
-        if (idx >= maxCols) continue;
-        const type = /\bt="(\w+)"/.exec(attrs)?.[1];
-        const v = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
-        let val = '';
-        if (type === 's') val = strings[Number(v)] ?? '';
-        else if (type === 'inlineStr') val = runText(inner);
-        else if (type === 'str' || type === 'e') val = v !== undefined ? decode(v) : '';
-        else if (type === 'b') val = v === '1';
-        else if (v !== undefined) val = Number(v);
-        while (row.length < idx) row.push('');
-        row[idx] = val;
-      }
-      rows.push(row);
-    }
+    const rows = parseSheet(await zip.file(file).async('string'), strings, { maxRows, maxCols });
     const nonEmpty = rows.filter((r) => r.some((c) => c !== '' && c !== null));
     if (nonEmpty.length) return nonEmpty;
   }
   return [];
+}
+
+/**
+ * Every worksheet, in the order the workbook lists them, with its name:
+ * [{ name, rows }]. Rows keep their position (empty rows stay as []), so row numbers match Excel.
+ */
+export async function readXlsxSheets(buffer, { maxRows = 5000, maxCols = 60, maxSheets = 30 } = {}) {
+  const zip = await loadZip(buffer);
+  const strings = await sharedStrings(zip);
+  const wb = (await zip.file('xl/workbook.xml')?.async('string')) ?? '';
+  const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? '';
+  const target = {};
+  for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = /\bId="([^"]+)"/.exec(m[0])?.[1];
+    const t = /\bTarget="([^"]+)"/.exec(m[0])?.[1];
+    if (id && t) target[id] = t.replace(/^\/?(xl\/)?/, 'xl/');
+  }
+  const listed = [...wb.matchAll(/<sheet\b[^>]*>/g)].map((m) => ({
+    name: decode(/\bname="([^"]*)"/.exec(m[0])?.[1] ?? ''),
+    file: target[/\br:id="([^"]+)"/.exec(m[0])?.[1]],
+  })).filter((x) => x.file && zip.file(x.file));
+  const sheets = listed.length ? listed : sheetFilesOf(zip).map((f, i) => ({ name: `Sheet${i + 1}`, file: f }));
+  if (!sheets.length) throw new Error('No worksheet found in this Excel file.');
+  const out = [];
+  for (const sh of sheets.slice(0, maxSheets)) {
+    out.push({ name: sh.name, rows: parseSheet(await zip.file(sh.file).async('string'), strings, { maxRows, maxCols }) });
+  }
+  return out;
 }
 
 /** Convert an Excel serial date (1900 system) to "YYYY-MM-DD" and "HH:MM". */

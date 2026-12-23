@@ -1,6 +1,6 @@
 # Handoff: Opsly (formerly Asmin) Admin Task Manager
 
-_Last updated: 2026-12-22 · Branch: `claude/admin-task-manager-prd` · Opsly release 2 (two-step sign-in, files, approvals, time limits, reports)_
+_Last updated: 2026-12-23 · Branch: `claude/admin-task-manager-prd` · Opsly release 3 (Expenses / petty cash)_
 
 This file is the project memory. Read it first when picking the work up again.
 
@@ -19,6 +19,7 @@ Opsly (renamed from Asmin; the user chose the name) is a secure admin task-manag
 5. A QA engineer's mindset: test every **positive and reverse (negative) scenario** with **real Playwright tests on every device**.
 6. (Opsly release) One-word brand **Opsly**; a more visual calendar; no password error when adding members; import from TXT/PDF/Excel/CSV and more, for every field; export in all common formats; advanced, easy templates; explain the Board; more real-world features; a more precise task form with more dropdowns and custom values **without breaking the layout**.
 7. (Release 2, user picked all four) **Two-step sign-in**, **file attachments**, **approvals + due-time rules** (built as "time limits"), **audit log export + reports**.
+8. (Release 3) "Add all my office expenses": the user sent their petty cash Excel (6 monthly cash-book tables: office + lunch, Oct–Dec 2026) and chose a **new Expenses section**. They also wanted the **monthly grocery list** and **network bills list** brought in; these went in as monthly tasks via a task-import file (not committed). **The user's file is private office data: never commit it or use it in screenshots.** The user uploads it on the live site themselves.
 
 ## 3. Stack and layout
 - Node.js 22.13+, Express 4, **built-in `node:sqlite`** (no native modules). WAL journal, `synchronous=FULL`.
@@ -38,11 +39,14 @@ server/routes/twofa.js        sign-in step 2, setup/enable/disable, backup codes
 server/routes/attachments.js  task files: upload (base64 JSON), content check, download, soft delete/restore
 server/routes/approvals.js    approval requests, decide, cancel, inbox
 server/routes/reports.js      reports JSON + CSV/XLSX, audit log export
+server/routes/expenses.js     funds, expenses CRUD + history, receipts, cash-book import (preview/commit), export
+server/cashbook.js   petty cash reader: finds side-by-side tables, balance check, category guess, import plan (pure; unit-tested)
 public/js/main.js    boot + hash router (#/path?task=ID opens the task panel)
 public/js/shell.js   sidebar, bottom nav, + button, quick add, theme, shortcuts
 public/js/editor.js  task panel: drafts, unsaved guard, conflict dialog, history/restore
 public/js/quickadd.js natural-language parser (pure; unit-tested)
-public/js/views/*    home, tasks, board, calendar, templates, import, reports, trash, users, audit, settings, auth
+public/js/views/*    home, tasks, board, calendar, templates, import, expenses, reports, trash, users, audit, settings, auth
+public/js/charts.js  shared SVG charts (grouped bars, horizontal bars, table view, tooltip) used by Reports and Expenses
 public/js/twofa.js   sign-in code step, setup wizard, backup codes view
 public/js/attachments.js  "Files" tab of the task panel
 public/js/notifications.js  bell: reminders + activity (polls every 60 s)
@@ -70,7 +74,7 @@ npm run test:e2e
 ```
 
 - `npm start` serves http://127.0.0.1:3000. Environment variables: PORT, HOST, DB_PATH, COOKIE_SECURE=1, TRUST_PROXY=1.
-- `npm run test:unit` runs 33 tests.
+- `npm run test:unit` runs 43 tests.
 - `npm run test:e2e` runs the Playwright suite (~2 min) on 6 device profiles.
 
 - On the first visit (empty database) the app shows a **Setup** screen that creates the first admin. After that there is no public sign-up; admins add people.
@@ -96,11 +100,16 @@ npm run test:e2e
 - **Files:** stored on disk in an `attachments/` folder **next to the database** (on Hostinger: `~/asmin-data/attachments`), under random names; rows in `attachments`. Allowed types are checked by extension **and** content (magic bytes / valid UTF-8); 10 MB each, 50 per task. Downloads are sent with a sandbox CSP and `attachment` disposition (images and PDFs may be shown inline). Removing is a soft delete with Undo and "Show removed files". Adding a file doesn't change the task `version`, so it never causes an edit conflict.
 - **Approvals:** one pending request per task; the approver must be an active manager/admin and not the requester; a rejection needs a reason; an admin can decide for an absent approver. **A task can't be marked done while an approval is pending** (`checkTaskRules`, so it also covers bulk edits, board drags and revert).
 - **Time limits:** "Start within" / "Finish within" count real hours from creation. `started_at` is set the first time the status leaves To do. `slaInfo()` gives ok / warn (last 25%) / late / met / missed. Filter `flag=late` in the task list.
-- **Reports** (managers + admins): `GET /api/reports?days=7..365`. Charts are SVG built with the DOM at the card's real width; chart colours are `--chart-1/2` (light: #4338ca/#f59e0b; dark: #7178f0/#d0900e, checked for colour-blind separation). Every chart has a "Show as table" view.
+- **Reports** (managers + admins): `GET /api/reports?days=7..365`. Charts are SVG built with the DOM at the card's real width; chart colours are `--chart-1/2` (light: #2432dd/#5f9e14; dark: #6f78f5/#70aa28, checked for colour-blind separation). Every chart has a "Show as table" view.
+- **Expenses** (managers + admins only; members get 403 and no nav entry). Schema **v4** adds `cash_funds`, `expenses`, `expense_history` (append-only triggers) and `expense_receipts`; backup `before-v4-<ts>.bak` first. Money is stored as **integer paisa** (`amount > 0`, `kind` = expense/received); the UI shows whole rupees "Rs 1,234". Edits need `version` (409 on mismatch), deletes are soft with Undo and a "Removed entries" list. Balance = received − spent per fund, shown with a running balance per row.
+  - **Import** reads cash-book sheets as they are: headings Date / Details / Quantity / Expense / Cash Received / Balance (synonyms allowed), several tables side by side, title from the row above. "Balance" rows are openings, not money. Total rows, undated rows ("Need budget" plans) and rows with both columns are skipped and listed. The running balance is re-checked against the sheet. Re-importing adds nothing (duplicates matched as a multiset per fund on date+kind+amount+details). If a table's opening balance doesn't match Opsly, one "Opening balance adjustment" entry is added.
+  - Receipts: images/PDF, 10 per entry, stored in `attachments/receipts/` next to the DB, same content checks as task files.
+  - Categories are fixed (`EXPENSE_CATEGORIES` in cashbook.js) and guessed from the details on import.
+  - Chart colours reuse `--chart-1/2`. The round **+** button is hidden on the Expenses page (it adds tasks).
 - **Phones** (screens 900 px wide or less) get the bottom nav + **+** button. Laptops get the sidebar + quick-add bar.
 
 ## 6. QA status
-- Last full run (release 2): **660 passed, 0 failed, 97 skipped on purpose**; unit 33/33. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
+- Last full run (release 3): **716 passed, 0 failed, 107 skipped on purpose**; unit 43/43. Release 2: 660 passed. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
 - Device profiles: Desktop 1440, Laptop 1280, iPad gen 7, Pixel 7, iPhone 14, iPhone SE (320 px).
 - **Only Chromium** exists in the build environment. iOS sizes are emulated on Chromium, and real WebKit and Firefox have **not** been run.
 - 10 defects were found and fixed; see the QA report. The most important was the new-task title box grabbing focus after every redraw, which caused early saves.
@@ -115,6 +124,9 @@ npm run test:e2e
 - [ ] Confirm with the user what "no copy paste" meant.
 - [ ] Open a pull request into `main` (the user hasn't decided yet).
 - [x] Release 2: two-step sign-in, file attachments, approvals, time limits, reports, audit log export.
+- [x] Release 3: Expenses (petty cash funds, import of the user's cash book, receipts, charts, export).
+- [ ] Expenses ideas not built: monthly budgets per category with alerts, approval for large expenses, linking an expense to a task, recurring bills that create expenses automatically.
+- [ ] Receipts are not inside the JSON backup either (they live in `attachments/receipts/`).
 - [ ] From the PRD, not built yet: SSO (SAML/OIDC), SCIM, passkeys, email/Slack notifications (reminders are in-app only), automation rules, free-form custom fields, an IP allowlist, an audit retention screen, multi-step approval chains.
 - [ ] Files are not inside the JSON backup: back up the `attachments/` folder next to the database together with the `.db` file.
 - [ ] Import: OCR for scanned PDFs; old .xls/.doc.

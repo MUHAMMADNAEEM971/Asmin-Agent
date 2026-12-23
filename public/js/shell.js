@@ -13,6 +13,7 @@ export const NAV = [
   { path: '/calendar', label: 'Calendar', icon: 'calendar' },
   { path: '/templates', label: 'Templates', icon: 'template' },
   { path: '/import', label: 'Import & export', icon: 'upload' },
+  { path: '/expenses', label: 'Expenses', icon: 'wallet', manager: true },
   { path: '/reports', label: 'Reports', icon: 'chart', manager: true },
   { section: 'Admin' },
   { path: '/trash', label: 'Trash', icon: 'trash' },

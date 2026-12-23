@@ -76,3 +76,12 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - Files added to tasks go into `~/asmin-data/attachments/`, outside the app folder, so a redeploy keeps them.
 - Two-step sign-in is optional until an admin turns on the rule in **Settings → Two-step sign-in**. Turn it on for your own account first. If someone loses their phone and their backup codes, an admin resets it on the **People** page.
 - If **you** (the only admin) lose your phone and backup codes, there is no other admin to reset you. Keep your backup codes safe, or add a second admin.
+
+
+## Updating to release 3 (Expenses)
+
+Nothing to change in hPanel: keep the same environment variables, including `DB_PATH=~/asmin-data/asmin.db`.
+
+- On the first start the database is upgraded to version 4. It only adds new tables; a copy `asmin.db.before-v4-<time>.bak` is saved next to it first.
+- Receipt photos go into `~/asmin-data/attachments/receipts/`. Back that folder up with the database.
+- To bring in your petty cash book: open **Expenses → Import**, choose the Excel file, check that each table says "Balance matches your sheet" and goes into the right fund, then press **Import**. Importing the same file again adds nothing.

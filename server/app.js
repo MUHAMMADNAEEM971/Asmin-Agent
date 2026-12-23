@@ -20,6 +20,7 @@ import { mountTwoFactor, twoFactorHelpers } from './routes/twofa.js';
 import { mountAttachments } from './routes/attachments.js';
 import { mountApprovals } from './routes/approvals.js';
 import { mountReports } from './routes/reports.js';
+import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
 const BUILTIN_CATEGORY_LABELS = { general: 'General', it: 'IT', hr: 'HR', finance: 'Finance', office: 'Office', security: 'Security' };
@@ -55,6 +56,7 @@ export function createApp({
   // File uploads for import arrive as base64 inside JSON; only that route accepts large bodies.
   app.use('/api/import/parse', express.json({ limit: '15mb' }));
   app.use('/api/tasks/:id/attachments', express.json({ limit: '15mb' }));
+  app.use(['/api/expenses/import/preview', '/api/expenses/import/commit', '/api/expenses/:id/receipts'], express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   // ---------- helpers ----------
@@ -773,6 +775,7 @@ export function createApp({
   }));
 
   mountReports(app, { db, audit, wrap, awrap, requireAuth, requireRole });
+  mountExpenses(app, { db, dir: attachmentsDir, audit, wrap, awrap, requireAuth, requireRole, tx, now });
 
   // ---------- audit log ----------
   app.get('/api/audit', requireAuth, requireRole('admin'), wrap((req, res) => {

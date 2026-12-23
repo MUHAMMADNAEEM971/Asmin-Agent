@@ -123,7 +123,7 @@ test('keyboard shortcuts: N = quick add, ? = help (laptop)', async ({ page }) =>
   await expect(page.locator('[data-modal="shortcuts"]')).toBeVisible();
 });
 
-for (const [name, path] of [['home', '/home'], ['tasks list', '/tasks'], ['board', '/board'], ['calendar', '/calendar']]) {
+for (const [name, path] of [['home', '/home'], ['tasks list', '/tasks'], ['board', '/board'], ['calendar', '/calendar'], ['expenses', '/expenses'], ['reports', '/reports']]) {
   test(`accessibility (axe): no serious issues on ${name}`, async ({ page }) => {
     await gotoView(page, path);
     for (const theme of ['light', 'dark']) {

@@ -677,6 +677,83 @@ a.file-name:hover { color: var(--brand); text-decoration: underline; }
 .file-preview { display: grid; place-items: center; }
 .file-preview img { max-width: 100%; max-height: 65vh; border-radius: 8px; }
 
+/* ---------- expenses ---------- */
+.xp-filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+.xp-filters .select { width: auto; min-width: 150px; }
+.xp-filters .input { flex: 1; min-width: 200px; }
+.xp-tiles .stat .num { font-size: 1.55rem; font-variant-numeric: tabular-nums; }
+.xp-note { display: flex; gap: 6px; align-items: center; color: var(--accent-text); font-weight: 600; }
+.xp-note svg { width: 14px; height: 14px; flex: none; }
+.xp-funds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.xp-fund { display: grid; gap: 2px; text-align: left; padding: 12px 16px; cursor: pointer; font: inherit; color: inherit; }
+.xp-fund:hover { border-color: var(--brand); }
+.xp-fund b { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.xp-fund.negative b { color: var(--text); }
+.xp-fund-name { display: flex; gap: 6px; align-items: center; font-weight: 600; color: var(--text-2); }
+.xp-fund-name svg { width: 16px; height: 16px; color: var(--brand); }
+.xp-card { margin-bottom: 20px; overflow: hidden; }
+.xp-card-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.xp-card-head h2 { font-size: 1rem; margin: 0; flex: 1; }
+.xp-list { display: grid; }
+.xp-day { padding: 8px 18px 4px; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); background: var(--surface-2); }
+.xp-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 10px 18px; border: 0; border-bottom: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.xp-row:hover { background: var(--brand-soft); }
+.xp-icon { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.xp-icon.in { background: var(--accent); color: var(--accent-ink); }
+.xp-icon svg { width: 16px; height: 16px; }
+.xp-main { display: grid; gap: 4px; min-width: 0; }
+.xp-details { font-weight: 600; overflow-wrap: anywhere; }
+.xp-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.xp-clip { display: inline-flex; gap: 2px; align-items: center; }
+.xp-clip svg { width: 14px; height: 14px; }
+.xp-amounts { display: grid; justify-items: end; gap: 2px; font-variant-numeric: tabular-nums; }
+.xp-amount { font-weight: 700; white-space: nowrap; }
+.xp-amount.in { color: var(--accent-text); }
+.xp-balance { font-size: .8rem; color: var(--text-3); white-space: nowrap; }
+.xp-balance.neg { color: var(--text); font-weight: 700; }
+.xp-empty { padding: 18px; margin: 0; }
+.xp-form .segmented button { min-width: 110px; }
+.xp-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.xp-section-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.xp-section-head h3 { font-size: .95rem; margin: 0; flex: 1; }
+.xp-history summary { cursor: pointer; font-weight: 600; }
+.xp-history-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: .88rem; }
+.xp-delete { margin-right: auto; }
+.xp-removed-list, .xp-fund-edit { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.xp-removed-list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.xp-fund-edit .input { flex: 1; min-width: 160px; }
+.xp-new-fund { margin-top: 14px; }
+.xp-new-fund .input { flex: 1; min-width: 160px; }
+.xp-pick { width: 100%; text-align: left; font: inherit; white-space: normal; justify-content: flex-start; min-height: 56px; }
+.modal[data-modal="xp-import"], .modal[data-modal="expense-editor"] { width: min(640px, calc(100vw - 24px)); }
+.xp-import > *, .xp-import-table > * { min-width: 0; overflow-wrap: anywhere; }
+/* The round "+" button adds tasks; on the Expenses page the page's own Add buttons are used instead. */
+.shell:has([data-view="expenses"]) .fab { display: none; }
+.xp-pick > span { display: grid; gap: 2px; }
+.xp-import { display: grid; gap: 10px; margin-top: 12px; }
+.xp-import-table { padding: 12px 14px; display: grid; gap: 8px; }
+.xp-import-title { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.xp-import-table label { display: inline-flex; gap: 8px; align-items: center; }
+.xp-import-table .select { width: auto; }
+.xp-import-table ul { margin: 6px 0 0; padding-left: 18px; }
+.xp-import-adj { padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; background: var(--accent-soft); font-size: .9rem; }
+.xp-import-adj svg { flex: none; color: var(--accent-text); width: 18px; height: 18px; margin-top: 2px; }
+.xp-help { margin-top: 12px; }
+.xp-help summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 640px) {
+  [data-view="expenses"] .page-head > .row-gap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  [data-view="expenses"] .page-head > .row-gap .btn { padding: 0 8px; min-width: 0; white-space: normal; line-height: 1.15; }
+  [data-view="expenses"] .page-head > .row-gap .btn-primary { order: -2; }
+  [data-view="expenses"] .page-head > .row-gap [data-testid="xp-add-received"] { order: -1; }
+  .xp-filters .select { flex: 1 1 calc(50% - 10px); min-width: 0; }
+  .xp-filters .input { flex-basis: 100%; }
+  .xp-row { grid-template-columns: 30px minmax(0, 1fr); padding: 10px 14px; }
+  .xp-icon { width: 28px; height: 28px; }
+  .xp-amounts { grid-column: 2; justify-items: start; grid-auto-flow: column; gap: 10px; align-items: baseline; }
+  .xp-day { padding: 8px 14px 4px; }
+  .xp-tiles .stat .num { font-size: 1.2rem; }
+}
+
 /* ---------- two-step sign-in ---------- */
 .code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem; letter-spacing: .3em; text-align: center; max-width: 260px; }
 .auth-card.auth-card-wide { width: min(560px, 100%); }

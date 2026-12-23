@@ -11,6 +11,7 @@ Theme: two brand colours, **Electric blue** `#2432dd` for actions and trust, and
 | ![Calendar](docs/screenshots/desktop-calendar.png) | ![Phone calendar](docs/screenshots/mobile-calendar.png) |
 | ![Import & export](docs/screenshots/desktop-import-export.png) | ![Task form](docs/screenshots/desktop-task-form.png) |
 | ![Reports](docs/screenshots/desktop-reports.png) | ![Phone reports](docs/screenshots/mobile-reports.png) |
+| ![Expenses](docs/screenshots/desktop-expenses.png) | ![Phone expenses](docs/screenshots/mobile-expenses.png) |
 | ![Approvals on Home](docs/screenshots/desktop-home-approvals.png) | ![Approval on a task](docs/screenshots/mobile-task-approval.png) |
 | ![Files on a task](docs/screenshots/desktop-task-files.png) | ![Two-step sign-in setup](docs/screenshots/desktop-two-step-setup.png) |
 
@@ -61,6 +62,9 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 **Files on tasks**
 - Add receipts, contracts, screenshots and forms to a task (drag and drop or tap to choose): images, PDF, Word, Excel, PowerPoint, text, CSV and ZIP, up to 10 MB each. Images show a preview. Removing a file can be undone, and removed files can be brought back later.
 
+**Expenses (petty cash)**
+- For managers and admins: keep each cash fund (for example office petty cash and the lunch fund) with what was spent, what came in and the balance now. Add an expense or cash received in a few taps, attach a receipt photo, and see spending by category and month. Import your existing petty cash Excel sheets as they are (Opsly checks the running balance against your sheet and never adds the same row twice), and export to Excel or CSV. Edits keep a history, and removed entries can be brought back.
+
 **Reports**
 - For managers and admins: completed vs created per week, overdue by person and category, median time to finish, on-time rate, time limits met and approvals waiting, for the last 7 days to 12 months. Download as CSV or Excel. Every chart can also be shown as a table.
 
@@ -104,9 +108,9 @@ The end-to-end tests are real browser tests (Playwright). Each run starts a fres
 
 ```
 server/        Express API, SQLite (node:sqlite), security, task rules, templates
-  routes/      Two-step sign-in, files, approvals, reports
+  routes/      Two-step sign-in, files, approvals, reports, expenses
 public/        Front end (plain ES modules, no build step)
-  js/views/    Home, Tasks, Board, Calendar, Templates, Import & export, Reports, Trash, People, Audit, Settings, Sign-in
+  js/views/    Home, Tasks, Board, Calendar, Templates, Import & export, Expenses, Reports, Trash, People, Audit, Settings, Sign-in
 tests/unit/    Parser, recurrence, validation, password, append-only, restart, import and export tests
 tests/e2e/     Playwright scenarios (positive + negative) on every device
 docs/          Product requirements document, QA report, screenshots

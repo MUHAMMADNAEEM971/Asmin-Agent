@@ -17,8 +17,9 @@ import users from './views/users.js';
 import settings from './views/settings.js';
 import importView from './views/import.js';
 import reports from './views/reports.js';
+import expenses from './views/expenses.js';
 
-const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView, '/reports': reports };
+const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView, '/reports': reports, '/expenses': expenses };
 const ADMIN_ONLY = new Set(NAV.filter((n) => n.admin).map((n) => n.path));
 const MANAGER_ONLY = new Set(NAV.filter((n) => n.manager).map((n) => n.path));
 const root = document.getElementById('app');

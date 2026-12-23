@@ -1,13 +1,15 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2026-12-22 · **Build:** branch `claude/admin-task-manager-prd` (release 2)
+**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 3, Expenses)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **33 / 33 passed** |
-| End-to-end tests (Playwright), release 2 | **660 passed, 0 failed**, 97 skipped on purpose |
+| Unit tests (`node:test`) | **43 / 43 passed** |
+| End-to-end tests (Playwright), release 3 | **716 passed, 0 failed**, 107 skipped on purpose |
+| Database upgrade v3 → v4 | Tasks kept, one backup copy written, second start writes no extra backup (unit test) |
+| End-to-end tests, release 2 | 660 passed, 0 failed, 97 skipped on purpose |
 | Database upgrade from the live version (v2 → v3) | **All tasks, history, audit and comments identical**; backup copy written; sign-in works |
 | End-to-end tests, Opsly release 1 | 522 passed, 0 failed, 97 skipped on purpose |
 | New feature + device specs repeated twice (stability check) | **429 passed, 0 failed** |
@@ -137,7 +139,18 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ⛔ Bad period, format, dates or filter → 400; "From" after "To" is caught in the form. ⛔ Members get 403 and see "Managers and admins only"; managers see reports but can't export the audit log; signed out → 401.
 - Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30; blue `#2432dd` + deeper lime `#5f9e14` pass contrast on white, and `#6f78f5` + `#70aa28` on dark). Every bar also has a value label and every chart has a table view.
 
-### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`, `tests/unit/totp.test.js`, `tests/unit/workflow.test.js`)
+### Release 3: expenses / petty cash (`expenses.spec.js`, all 6 profiles)
+- ✅ Manager adds cash received and an expense; balance, spent and running balance update; the category chart draws; editing keeps a history line ("amount Rs 1,250 → Rs 1,500"); remove → balance goes back → Undo restores it.
+- ✅ Import of a cash-book CSV: the balance check says "matches your sheet", the totals row is listed as not imported, the right fund is picked, 3 entries are added and the internet bill is filed under Internet.
+- ⛔ Importing the same file again finds every row "already in Opsly" and the Import button stays off. ⛔ A file without expense headings shows "No expense table found".
+- ⛔ The form refuses an empty amount and details; a stale edit gets 409 and keeps the saved amount; a negative amount gets 400; an overspent fund is flagged "Overspent".
+- ✅ A receipt photo is attached. ⛔ A file that only pretends to be a PNG is refused.
+- ✅ CSV and Excel export with a running balance column (CSV checked cell by cell).
+- ⛔ Members don't see Expenses in the menu, see "Managers and admins only", and get 403 from the API.
+- Accessibility (axe, light and dark) now also covers the Expenses and Reports pages on every device. This found two issues, both fixed: an empty-state button without a name, and chart bars with a label but no role.
+- Checked by hand with the owner's real petty cash file (kept private, not committed): every table's balance matched the sheet, and a second import added nothing.
+
+### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`, `tests/unit/totp.test.js`, `tests/unit/workflow.test.js`, `tests/unit/expenses.test.js`)
 - Authenticator codes match the official RFC 6238 / RFC 4226 test values; ±1 step drift; replay refused; backup codes are unique and hashed.
 - File names are cleaned (no folders or control characters) and file content must match its type.
 - New repeat rules (every weekday, every 2 weeks, every 3 months, yearly with Feb 29), quick-add times ("at 3pm").
@@ -147,6 +160,7 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - Repeating dates across month ends (Jan 31 → Feb 28/29) and leap years.
 - CSV escaping, input clean-up, password policy and hashing.
 - **The audit log and history can't be updated or deleted** (database rules).
+- Cash-book reader: side-by-side tables, titles, opening "Balance" rows, skipped rows with reasons, balance mismatch with its row number, text dates and amounts with commas; category guesses for real petty cash lines; import plan adds everything once and nothing on the second run; identical rows are not merged; expense validation refuses 0, negative, fractions of a paisa, too large, bad date, empty details, unknown category or method; expense history is append-only.
 - **Data survives a server restart** (the SQLite file is durable, and sessions survive too).
 
 ## Defects found by QA and fixed

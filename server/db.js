@@ -197,6 +197,65 @@ export function openDb(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
     CREATE INDEX IF NOT EXISTS idx_approvals_approver ON approvals(approver_id, status);
 
+    -- Expenses (petty cash). Money moves in or out of a cash fund ("Office petty cash", "Lunch fund").
+    -- Amounts are whole paisa/cents (integers). Rows are never hard-deleted (soft delete), every change
+    -- is kept in expense_history (append-only), and edits use a version number like tasks.
+    CREATE TABLE IF NOT EXISTS cash_funds (
+      id          INTEGER PRIMARY KEY,
+      name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      created_by  INTEGER REFERENCES users(id),
+      created_at  INTEGER NOT NULL,
+      archived_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS expenses (
+      id          INTEGER PRIMARY KEY,
+      fund_id     INTEGER NOT NULL REFERENCES cash_funds(id),
+      kind        TEXT NOT NULL CHECK (kind IN ('expense','received')),
+      date        TEXT NOT NULL,
+      details     TEXT NOT NULL,
+      category    TEXT NOT NULL DEFAULT 'other',
+      quantity    TEXT NOT NULL DEFAULT '',
+      amount      INTEGER NOT NULL CHECK (amount > 0),
+      vendor      TEXT NOT NULL DEFAULT '',
+      method      TEXT NOT NULL DEFAULT '',
+      note        TEXT NOT NULL DEFAULT '',
+      source      TEXT NOT NULL DEFAULT '',
+      created_by  INTEGER REFERENCES users(id),
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL,
+      version     INTEGER NOT NULL DEFAULT 1,
+      deleted_at  INTEGER,
+      deleted_by  INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_expenses_fund_date ON expenses(fund_id, date, id);
+    CREATE TABLE IF NOT EXISTS expense_history (
+      id          INTEGER PRIMARY KEY,
+      expense_id  INTEGER NOT NULL,
+      user_id     INTEGER,
+      action      TEXT NOT NULL,
+      changes     TEXT NOT NULL DEFAULT '{}',
+      created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_expense_history ON expense_history(expense_id, id);
+    CREATE TABLE IF NOT EXISTS expense_receipts (
+      id          INTEGER PRIMARY KEY,
+      expense_id  INTEGER NOT NULL,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      filename    TEXT NOT NULL,
+      mime        TEXT NOT NULL,
+      size        INTEGER NOT NULL,
+      storage_key TEXT NOT NULL UNIQUE,
+      sha256      TEXT NOT NULL,
+      created_at  INTEGER NOT NULL,
+      deleted_at  INTEGER,
+      deleted_by  INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_expense_receipts ON expense_receipts(expense_id);
+    CREATE TRIGGER IF NOT EXISTS expense_history_no_update BEFORE UPDATE ON expense_history
+      BEGIN SELECT RAISE(ABORT, 'expense history is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS expense_history_no_delete BEFORE DELETE ON expense_history
+      BEGIN SELECT RAISE(ABORT, 'expense history is append-only'); END;
+
     CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
       BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
@@ -213,13 +272,16 @@ export function openDb(dbPath) {
 // Schema version 2 adds scheduling, effort, place and dependency fields to tasks
 // and widens the repeat options. SQLite cannot change a CHECK constraint in place,
 // so the tasks table is rebuilt inside one transaction, after a full backup copy.
-export const SCHEMA_VERSION = 3;
+// Version 4 adds the expenses tables (created above with CREATE TABLE IF NOT EXISTS).
+export const SCHEMA_VERSION = 4;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
-  // A v2 database moving to v3: keep a copy first (the v1 path below makes its own).
-  if (cols.includes('due_time') && version < 3 && dbPath !== ':memory:' && db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n > 0) {
-    const backup = `${dbPath}.before-v3-${Date.now()}.bak`;
+  // A v2+ database moving to a newer version: keep a copy first (the v1 path below makes its own).
+  // Note: the new tables above are created (empty) before this copy; that is harmless, the copy
+  // still holds every row of the old version.
+  if (cols.includes('due_time') && version < SCHEMA_VERSION && dbPath !== ':memory:' && db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n > 0) {
+    const backup = `${dbPath}.before-v${SCHEMA_VERSION}-${Date.now()}.bak`;
     db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
     console.log(`Database upgraded; a backup of the old version was saved to ${backup}`);
   }
