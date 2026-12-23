@@ -190,7 +190,7 @@ test.describe('Expenses access', () => {
     await expect(page.locator('[data-view="home"]')).toBeVisible();
     await expect(page.locator('.sidebar, .bottomnav').getByRole('link', { name: 'Expenses' })).toHaveCount(0);
     await page.goto('/#/expenses');
-    await expect(page.getByText('Managers and admins only')).toBeVisible();
+    await expect(page.getByText('No access to Expenses')).toBeVisible();
     const api = await apiFor(page);
     expect((await api.get('/expenses')).status).toBe(403);
     expect((await api.post('/expense-funds', { name: 'Sneaky' })).status).toBe(403);

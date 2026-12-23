@@ -9,7 +9,10 @@ const dir = path.resolve('test-data');
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
 const log = fs.createWriteStream(path.join(dir, 'writes.log'));
-const { app } = createApp({ dbPath: path.join(dir, 'e2e.db'), loginRateLimit: 100000 });
+// Emails are kept in memory instead of being sent; tests read them from /__test/mail?to=…
+const sent = [];
+const mailer = { from: 'Opsly <test@opsly.test>', send: async (m) => { sent.push({ ...m, at: Date.now() }); } };
+const { app } = createApp({ dbPath: path.join(dir, 'e2e.db'), loginRateLimit: 100000, resetRateLimit: 100000, mailer });
 const outer = express();
 outer.disable('x-powered-by');
 outer.use((req, res, next) => {
@@ -20,5 +23,6 @@ outer.use((req, res, next) => {
   }
   next();
 });
+outer.get('/__test/mail', (req, res) => res.json(sent.filter((m) => m.to === req.query.to)));
 outer.use(app);
 outer.listen(4173, '127.0.0.1', () => console.log('test server on 4173'));

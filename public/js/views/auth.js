@@ -47,8 +47,8 @@ function strength(pw) {
   return s;
 }
 
-export function renderLogin(root, { onSuccess, message }) {
-  const email = h('input', { class: 'input', type: 'email', name: 'email', id: 'f-email', autocomplete: 'username', required: true, autofocus: true });
+export function renderLogin(root, { onSuccess, message, notice, email: prefill = '' }) {
+  const email = h('input', { class: 'input', type: 'email', name: 'email', id: 'f-email', autocomplete: 'username', required: true, autofocus: true, value: prefill });
   const pw = passwordInput('password', 'current-password', 'Password');
   const errorBox = h('div', { class: 'banner banner-accent', role: 'alert', hidden: true });
   const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Sign in');
@@ -85,10 +85,86 @@ export function renderLogin(root, { onSuccess, message }) {
   h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Email'), email),
   pw.el,
   btn,
-  h('p', { class: 'muted small', style: 'margin:0' }, 'Forgot your password? Ask your admin to reset it.'));
+  h('button', { class: 'btn btn-ghost btn-sm link-btn', type: 'button', 'data-testid': 'forgot-link', onclick: () => renderForgot(root, { onSuccess, email: email.value }) }, 'Forgot password?'));
   root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
   if (message) { errorBox.replaceChildren(icon('alert'), h('span', {}, message)); errorBox.hidden = false; }
+  if (notice) { errorBox.className = 'banner banner-brand'; errorBox.setAttribute('role', 'status'); errorBox.replaceChildren(icon('check'), h('span', {}, notice)); errorBox.hidden = false; }
+  if (prefill) pw.input.focus(); else email.focus();
+}
+
+/** "Forgot password": asks for the sign-in email and sends a one-time link to it. */
+export function renderForgot(root, { onSuccess, email: prefill = '' }) {
+  const email = h('input', { class: 'input', type: 'email', name: 'email', id: 'f-email', autocomplete: 'username', required: true, value: prefill });
+  const box = h('div', { class: 'banner', role: 'status', hidden: true });
+  const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit', 'data-testid': 'forgot-send' }, 'Send reset link');
+  const back = () => renderLogin(root, { onSuccess });
+  const show = (kind, text) => { box.className = `banner ${kind === 'error' ? 'banner-accent' : 'banner-brand'}`; box.replaceChildren(icon(kind === 'error' ? 'alert' : 'check'), h('span', {}, text)); box.hidden = false; };
+  const form = h('form', {
+    class: 'auth-card', novalidate: true, 'data-testid': 'forgot-form',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      setFieldError(email, null);
+      box.hidden = true;
+      if (!/^[^\s@]+@[^\s@]+$/.test(email.value.trim())) { setFieldError(email, 'Enter the email you sign in with.'); email.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const res = await post('/auth/forgot', { email: email.value.trim() });
+        show('ok', res.message);
+        btn.textContent = 'Send again';
+      } catch (err) {
+        show('error', err.message);
+        btn.textContent = 'Send reset link';
+      } finally { btn.disabled = false; }
+    },
+  },
+  h('div', {}, h('h1', {}, 'Forgot your password?'), h('p', { class: 'sub' }, 'Enter the email your admin added for you. We will send you a link to choose a new password.')),
+  box,
+  h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Email'), email),
+  btn,
+  h('button', { class: 'btn btn-ghost btn-sm link-btn', type: 'button', onclick: back }, icon('arrowLeft'), 'Back to sign in'));
+  root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
   email.focus();
+}
+
+/** Page opened from the emailed link (#/reset?token=…): choose a new password. */
+export async function renderReset(root, { token, onDone }) {
+  const main = h('main', { class: 'auth-main' });
+  root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), main));
+  let account;
+  try { account = await post('/auth/reset/check', { token }); } catch (err) {
+    main.replaceChildren(h('div', { class: 'auth-card', 'data-testid': 'reset-invalid' },
+      h('h1', {}, 'This link no longer works'), h('div', { class: 'banner banner-accent', role: 'alert' }, icon('alert'), h('span', {}, err.message)),
+      h('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: () => onDone({ forgot: true }) }, 'Ask for a new link')));
+    return;
+  }
+  const pw = passwordInput('new-password', 'new-password', 'New password');
+  const pw2 = passwordInput('confirm-password', 'new-password', 'Type it again');
+  const rules = passwordRules(pw.input, () => account.email);
+  const errorBox = h('div', { class: 'banner banner-accent', role: 'alert', hidden: true });
+  const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit', 'data-testid': 'reset-save' }, 'Save new password');
+  const form = h('form', {
+    class: 'auth-card', novalidate: true, 'data-testid': 'reset-form',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      errorBox.hidden = true;
+      setFieldError(pw.input, null); setFieldError(pw2.input, null);
+      if (!rules.isValid()) { setFieldError(pw.input, 'The password does not meet every rule below.'); pw.input.focus(); return; }
+      if (pw.input.value !== pw2.input.value) { setFieldError(pw2.input, 'The two passwords are different.'); pw2.input.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Saving…';
+      try {
+        await post('/auth/reset', { token, password: pw.input.value });
+        onDone({ message: 'Your password was changed. Sign in with the new password.', email: account.email });
+      } catch (err) {
+        errorBox.replaceChildren(icon('alert'), h('span', {}, err.message));
+        errorBox.hidden = false;
+        btn.disabled = false; btn.textContent = 'Save new password';
+      }
+    },
+  },
+  h('div', {}, h('h1', {}, 'Choose a new password'), h('p', { class: 'sub' }, `For ${account.email}`)),
+  errorBox, pw.el, rules.el, pw2.el, btn);
+  main.replaceChildren(form);
+  pw.input.focus();
 }
 
 /** Full-page setup when the organisation requires two-step sign-in and this person has not set it up. */

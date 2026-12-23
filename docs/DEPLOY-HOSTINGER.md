@@ -32,6 +32,24 @@ Add these in the app's **Environment variables** section:
 | `COOKIE_SECURE` | `1` | Sign-in cookie is sent over HTTPS only. |
 | `DB_PATH` | `~/asmin-data/asmin.db` | Stores the database in your home folder, **outside** the deployed code, so it survives redeploys. `~` means your home folder. The full path is printed in the app's log at startup. |
 
+### Email for "Forgot password?" (optional, recommended)
+
+Without these, Opsly works normally and "Forgot password?" tells people to ask their admin. With them, people reset their own password with a one-time link sent to the email the admin saved for them.
+
+| Name | Value (example) | Notes |
+|---|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` or `smtp.hostinger.com` | Your mail provider's SMTP server. |
+| `SMTP_PORT` | `465` | 465 (SSL) works for both. Use 587 only if your provider says so. |
+| `SMTP_USER` | `office.mail@gmail.com` | The mailbox that sends the emails. |
+| `SMTP_PASS` | (the mailbox password or app password) | **Secret.** Type it only in hPanel. Never put it in GitHub or in a chat. |
+| `MAIL_FROM` | `Opsly <office.mail@gmail.com>` | Optional. The sender name people see. |
+| `APP_ORIGIN` | `https://hardy-yellow-otter-16.hostingersite.com` | The site address used in the emailed link. Set it, so a link can never point anywhere else. Change it if you move to your own domain. |
+
+- **Gmail:** turn on 2-Step Verification in the Google account, then create an **App password** (Google Account → Security → App passwords) and use that 16-letter password as `SMTP_PASS`. Your normal Gmail password will not work.
+- **Hostinger email:** needs a domain of your own with a Hostinger mailbox (for example `noreply@yourcompany.com`); use `smtp.hostinger.com`, port `465`, the full mailbox address and its password.
+- After saving, redeploy. The runtime log shows `Password reset email: on (sending as …)`. If it says `off`, one of `SMTP_HOST`, `SMTP_USER` or `SMTP_PASS` is missing.
+- Try it: sign out, press **Forgot password?**, enter your email. If no email arrives in a few minutes (check spam), the runtime log shows `Password reset email … failed:` with the reason (usually a wrong password or app password).
+
 Do **not** set `PORT` or `HOST` yourself: Hostinger provides `PORT`, and when it does, Opsly listens on all interfaces. (Opsly also accepts a socket path in `PORT`, which some hosts use.)
 
 ## 4. First visit
@@ -87,3 +105,10 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - On the first start the database is upgraded to version 4. It only adds new tables; a copy `asmin.db.before-v4-<time>.bak` is saved next to it first.
 - Receipt photos go into `~/asmin-data/attachments/receipts/`. Back that folder up with the database.
 - To bring in your petty cash book: open **Expenses → Import**, choose the Excel file, check that each table says "Balance matches your sheet" and goes into the right fund, then press **Import**. Importing the same file again adds nothing.
+
+
+## Updating to release 4 (Forgot password by email, view-only Expenses)
+
+- On the first start the database is upgraded to version 5. It only adds a table (`password_resets`) and a column (`users.expense_access`); a copy `asmin.db.before-v5-<time>.bak` is saved next to it first.
+- To turn on "Forgot password?" by email, add the `SMTP_*` and `APP_ORIGIN` variables above and redeploy.
+- **People** page: the new **Expenses** column sets each person's access: *No access*, *Can view* (sees the sheet, charts, receipts and downloads, cannot change anything) or *Can edit*. Admins always edit. Existing managers keep *Can edit*; existing members have *No access* until you change it.

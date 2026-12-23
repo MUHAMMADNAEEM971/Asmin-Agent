@@ -1,13 +1,14 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 3, Expenses)
+**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 4: forgot password, view-only Expenses)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **43 / 43 passed** |
-| End-to-end tests (Playwright), release 3 | **716 passed, 0 failed**, 107 skipped on purpose |
+| Unit tests (`node:test`) | **53 / 53 passed** |
+| End-to-end tests (Playwright), release 4 | **752 passed, 0 failed**, 107 skipped on purpose |
+| End-to-end tests, release 3 | 716 passed, 0 failed |
 | Database upgrade v3 → v4 | Tasks kept, one backup copy written, second start writes no extra backup (unit test) |
 | End-to-end tests, release 2 | 660 passed, 0 failed, 97 skipped on purpose |
 | Database upgrade from the live version (v2 → v3) | **All tasks, history, audit and comments identical**; backup copy written; sign-in works |
@@ -138,6 +139,14 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Admin exports the audit log as CSV and Excel, filtered by activity; the export is itself recorded.
 - ⛔ Bad period, format, dates or filter → 400; "From" after "To" is caught in the form. ⛔ Members get 403 and see "Managers and admins only"; managers see reports but can't export the audit log; signed out → 401.
 - Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30; blue `#2432dd` + deeper lime `#5f9e14` pass contrast on white, and `#6f78f5` + `#70aa28` on dark). Every bar also has a value label and every chart has a table view.
+
+### Release 4: forgot password and view-only Expenses (`access.spec.js`, `tests/unit/access.test.js`)
+- ✅ "Forgot password?" → email → link → new password (rules checklist, typed twice) → back to sign-in with a note and the email filled in → signs in with the new password. The token is removed from the address bar.
+- ⛔ Unknown and deactivated emails get the same answer and no email. ⛔ Mismatched passwords and weak passwords are refused. ⛔ A used, cancelled (newer link asked), expired or made-up link shows "This link no longer works". ⛔ At most 3 emails per person per hour; the per-IP limit answers 429. ⛔ Without email settings the page says "Ask your admin".
+- ✅ A reset signs the person out everywhere, clears a lockout, keeps two-step sign-in on, sends a "password changed" email and is in the audit log. Only a hash of the token is stored; names in the email are escaped.
+- ✅ Admin sets Expenses access on the People page (No access / Can view / Can edit); new people get the role default; admin rows are locked to Can edit.
+- ✅ A "Can view" person sees the sheet with a "View only" chip, opens entries read-only and downloads the PDF. ⛔ They have no add, import, edit, delete, receipt or fund buttons, and the API refuses every change (403, "You can view expenses but not change them"). ⛔ Members without access see no link and a page explaining how to get access.
+- Fixed while testing: the Expenses page printed the word "null" when one fund was selected (a regression check is now in the test).
 
 ### Release 3: expenses / petty cash (`expenses.spec.js`, all 6 profiles)
 - ✅ Manager adds cash received and an expense; balance, spent and running balance update; the category chart draws; editing keeps a history line ("amount Rs 1,250 → Rs 1,500"); remove → balance goes back → Undo restores it.

@@ -332,6 +332,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .banner .grow { flex: 1; min-width: 160px; }
 .banner-accent { background: var(--accent-soft); color: var(--accent-text); }
 .banner-brand { background: var(--brand-soft); color: var(--brand); }
+.auth-card .link-btn { justify-self: start; align-self: flex-start; padding-left: 4px; }
 .quick-dates { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .checklist { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .check-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; }
@@ -681,6 +682,7 @@ a.file-name:hover { color: var(--brand); text-decoration: underline; }
 .file-preview img { max-width: 100%; max-height: 65vh; border-radius: 8px; }
 
 /* ---------- expenses ---------- */
+.xp-viewonly { margin-left: 10px; vertical-align: middle; font-size: .75rem; }
 .xp-filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
 .xp-filters .select { width: auto; min-width: 150px; }
 .xp-filters .input { flex: 1; min-width: 200px; }

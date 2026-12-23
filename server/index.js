@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { chooseDbPath } from './db.js';
+import { mailerFromEnv } from './mailer.js';
 
 const appRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -15,7 +16,10 @@ console.log(`Opsly database: ${dbPath || '(default in the data folder)'} (${note
 if (!persistent && process.env.PORT) {
   console.warn('WARNING: the database is inside the app folder. A redeploy can replace this folder and lose all data. Set DB_PATH=~/asmin-data/asmin.db');
 }
+const mailer = mailerFromEnv();
+console.log(mailer ? `Password reset email: on (sending as ${mailer.from})` : 'Password reset email: off (set SMTP_HOST, SMTP_USER, SMTP_PASS to turn it on)');
 const { app, db } = createApp({
+  mailer,
   dbPath,
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
   secureCookies: process.env.COOKIE_SECURE === '1',

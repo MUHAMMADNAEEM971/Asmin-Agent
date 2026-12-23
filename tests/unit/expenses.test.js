@@ -124,7 +124,7 @@ test('readXlsxSheets: every sheet, by name, in workbook order', async () => {
   assert.deepEqual(sheets[0].rows[1], ['2026-11-02', 'Milk', 500]);
 });
 
-test('schema v4: upgrading keeps every row, writes one backup, and expense history is append-only', () => {
+test('schema upgrade (v3 → current): keeps every row, writes one backup, and expense history is append-only', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-v4-'));
   const file = path.join(dir, 'x.db');
   let db = openDb(file);
@@ -135,7 +135,7 @@ test('schema v4: upgrading keeps every row, writes one backup, and expense histo
   db = openDb(file);
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
   assert.equal(db.prepare('SELECT title FROM tasks').get().title, 'Keep me');
-  assert.equal(fs.readdirSync(dir).filter((f) => f.includes('.before-v4-')).length, 1);
+  assert.equal(fs.readdirSync(dir).filter((f) => f.includes(`.before-v${SCHEMA_VERSION}-`)).length, 1);
   db.prepare("INSERT INTO cash_funds (name, created_at) VALUES ('Office', 1)").run();
   db.prepare("INSERT INTO expenses (fund_id, kind, date, details, amount, created_at, updated_at) VALUES (1, 'expense', '2026-12-01', 'Milk', 50000, 1, 1)").run();
   db.prepare("INSERT INTO expense_history (expense_id, action, created_at) VALUES (1, 'created', 1)").run();
@@ -145,7 +145,7 @@ test('schema v4: upgrading keeps every row, writes one backup, and expense histo
   db.close();
   // A second start does not write another backup.
   openDb(file).close();
-  assert.equal(fs.readdirSync(dir).filter((f) => f.includes('.before-v4-')).length, 1);
+  assert.equal(fs.readdirSync(dir).filter((f) => f.includes(`.before-v${SCHEMA_VERSION}-`)).length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
   assert.ok(DatabaseSync);
 });

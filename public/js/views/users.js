@@ -11,6 +11,14 @@ const ROLE_HELP = {
   member: 'Can create tasks and edit the ones they created or are assigned.',
 };
 
+const ACCESS_LABEL = { none: 'No access', view: 'Can view', edit: 'Can edit' };
+const ACCESS_HELP = 'Expenses: "Can view" sees the expense sheet, charts and receipts and can download them, but cannot add, edit or delete anything.';
+const defaultAccess = (role) => (role === 'member' ? 'none' : 'edit');
+
+function accessSelect(value, attrs = {}) {
+  return h('select', { class: 'select', ...attrs }, Object.entries(ACCESS_LABEL).map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
+}
+
 export default {
   title: 'People',
   async render(el) {
@@ -19,10 +27,11 @@ export default {
       h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'People'), h('div', { class: 'muted small' }, 'Add teammates and control what each person can do.')),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => addUser(load) }, icon('plus'), 'Add person')),
       h('div', { class: 'card table-wrap cards' }, h('table', { class: 'table', 'data-testid': 'users-table' },
-        h('thead', {}, h('tr', {}, ['Person', 'Role', 'Status', ''].map((x) => h('th', { scope: 'col' }, x)))), tbody)),
+        h('thead', {}, h('tr', {}, ['Person', 'Role', 'Expenses', 'Status', ''].map((x) => h('th', { scope: 'col' }, x)))), tbody)),
       h('div', { class: 'card card-pad', style: 'margin-top:16px' }, h('h3', {}, 'Roles'),
-        h('ul', { class: 'small', style: 'margin:8px 0 0;padding-left:18px' }, Object.entries(ROLE_HELP).map(([r, t]) => h('li', {}, h('b', {}, r[0].toUpperCase() + r.slice(1)), `: ${t}`)))));
-    tbody.append(h('tr', {}, h('td', { colspan: 4 }, loading())));
+        h('ul', { class: 'small', style: 'margin:8px 0 0;padding-left:18px' }, Object.entries(ROLE_HELP).map(([r, t]) => h('li', {}, h('b', {}, r[0].toUpperCase() + r.slice(1)), `: ${t}`))),
+        h('p', { class: 'small muted', style: 'margin:10px 0 0' }, ACCESS_HELP, ' Admins can always edit. New managers start with "Can edit", new members with "No access".')));
+    tbody.append(h('tr', {}, h('td', { colspan: 5 }, loading())));
 
     async function load() {
       const users = await get('/users');
@@ -40,6 +49,15 @@ export default {
               load();
             },
           }, ['admin', 'manager', 'member'].map((r) => h('option', { value: r, selected: u.role === r }, r[0].toUpperCase() + r.slice(1))))),
+          h('td', { 'data-label': 'Expenses' }, accessSelect(u.expenseAccess, {
+            style: 'width:auto', 'aria-label': `Expenses access for ${u.name}`, 'data-testid': 'expense-access',
+            disabled: u.role === 'admin', title: u.role === 'admin' ? 'Admins can always edit expenses' : ACCESS_HELP,
+            onchange: async (e) => {
+              try { await patch(`/users/${u.id}`, { expense_access: e.target.value }); toast(`${u.name}: Expenses ${ACCESS_LABEL[e.target.value].toLowerCase()}`, { type: 'success' }); }
+              catch (err) { toastError(err); }
+              load();
+            },
+          })),
           h('td', { 'data-label': 'Status' }, h('span', { class: u.active ? 'chip chip-brand' : 'chip chip-accent' }, u.active ? 'Active' : 'Deactivated'), ' ',
             h('span', { class: u.twoFactor ? 'chip chip-brand' : 'chip', title: u.twoFactor ? 'Signs in with a code from their phone' : 'Password only', 'data-testid': 'twofa-chip' }, icon('shield'), u.twoFactor ? '2-step on' : '2-step off')),
           h('td', { style: 'text-align:right' }, self ? null : [
@@ -92,7 +110,7 @@ function passwordField(getEmail = () => '') {
     input, rules,
     el: h('div', { class: 'field' }, h('label', { for: fieldId(input) }, 'Temporary password'),
       h('div', { class: 'pw-row' }, input, gen, copy),
-      h('div', { class: 'field-hint' }, 'A strong password is filled in for you. You can also type your own. They can change it in Settings after signing in.'),
+      h('div', { class: 'field-hint' }, 'A strong password is filled in for you. You can also type your own. They can change it in Settings, or use "Forgot password?" on the sign-in page.'),
       rules.el),
   };
 }
@@ -102,7 +120,15 @@ function addUser(onDone) {
   const email = h('input', { class: 'input', name: 'email', type: 'email', maxlength: 120, autocomplete: 'off' });
   const role = h('select', { class: 'select', name: 'role' }, ['member', 'manager', 'admin'].map((r) => h('option', { value: r }, r[0].toUpperCase() + r.slice(1))));
   const hint = h('div', { class: 'field-hint' }, ROLE_HELP.member);
-  role.addEventListener('change', () => { hint.textContent = ROLE_HELP[role.value]; });
+  const access = accessSelect('none', { name: 'expense_access', 'data-testid': 'new-expense-access' });
+  let accessTouched = false;
+  access.addEventListener('change', () => { accessTouched = true; });
+  const accessWrap = field('Expenses access', access, h('div', { class: 'field-hint' }, ACCESS_HELP));
+  role.addEventListener('change', () => {
+    hint.textContent = ROLE_HELP[role.value];
+    accessWrap.hidden = role.value === 'admin';
+    if (!accessTouched) access.value = defaultAccess(role.value);
+  });
   const pw = passwordField(() => email.value);
   email.addEventListener('input', () => pw.rules.update());
   const inputs = { name, email, password: pw.input, role };
@@ -115,7 +141,7 @@ function addUser(onDone) {
       if (!pw.rules.isValid()) { setFieldError(pw.input, 'The password does not meet the rules below yet. Press "New" for a strong one.'); pw.input.focus(); return; }
       btn.disabled = true;
       try {
-        await post('/users', { name: name.value, email: email.value, role: role.value, password: pw.input.value });
+        await post('/users', { name: name.value, email: email.value, role: role.value, password: pw.input.value, ...(role.value === 'admin' ? {} : { expense_access: access.value }) });
         m.close();
         toast(`${name.value.trim()} added`, { type: 'success' });
         onDone();
@@ -132,6 +158,7 @@ function addUser(onDone) {
       field('Full name', name),
       field('Work email', email),
       field('Role', role, hint),
+      accessWrap,
       pw.el,
     ],
     footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), btn],

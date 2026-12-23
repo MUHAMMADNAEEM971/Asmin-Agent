@@ -5,6 +5,7 @@ import { h, icon, localDateStr, timeAgo, fmtDateTime } from '../dom.js';
 import { get, post, patch, del } from '../api.js';
 import { toast, toastError, modal, field, setFieldError, confirmDialog, popupMenu } from '../ui.js';
 import { store } from '../state.js';
+import { canEditExpenses } from '../shell.js';
 import { loading, emptyState } from '../components.js';
 import { groupedChart, hbarChart } from '../charts.js';
 import { fmtBytes } from '../attachments.js';
@@ -43,17 +44,20 @@ export default {
     };
     if (f.fund !== 'all' && !meta.funds.some((x) => String(x.id) === String(f.fund))) f.fund = 'all';
 
+    // People with "Can view" access see everything but get no buttons that change data (the API refuses too).
+    const canEdit = canEditExpenses();
     const head = h('div', { class: 'page-head' },
-      h('div', {}, h('h1', {}, 'Expenses'), h('div', { class: 'muted small' }, 'Petty cash: what was spent, what came in, and what is left in each fund.')),
+      h('div', {}, h('h1', {}, 'Expenses', canEdit ? null : h('span', { class: 'chip xp-viewonly', 'data-testid': 'xp-view-only' }, icon('eye'), 'View only')),
+        h('div', { class: 'muted small' }, 'Petty cash: what was spent, what came in, and what is left in each fund.')),
       h('div', { class: 'row-gap' },
-        h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'xp-import', onclick: () => importDialog() }, icon('upload'), 'Import'),
+        canEdit ? h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'xp-import', onclick: () => importDialog() }, icon('upload'), 'Import') : null,
         h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'xp-export', onclick: (e) => popupMenu(e.currentTarget, [
           { label: 'Download Excel', icon: 'download', onClick: () => exportAs('xlsx') },
           { label: 'Download CSV', icon: 'download', onClick: () => exportAs('csv') },
           { label: 'Download PDF', icon: 'download', onClick: () => exportAs('pdf') },
         ]) }, icon('download'), 'Export'),
-        h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'xp-add-received', onclick: () => editor({ kind: 'received' }) }, icon('plus'), 'Cash received'),
-        h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'xp-add', onclick: () => editor({ kind: 'expense' }) }, icon('plus'), 'Add expense')));
+        canEdit ? h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'xp-add-received', onclick: () => editor({ kind: 'received' }) }, icon('plus'), 'Cash received') : null,
+        canEdit ? h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'xp-add', onclick: () => editor({ kind: 'expense' }) }, icon('plus'), 'Add expense') : null));
 
     const fundSel = h('select', { class: 'select', 'aria-label': 'Fund', 'data-testid': 'xp-fund' });
     const periodSel = h('select', { class: 'select', 'aria-label': 'Period', 'data-testid': 'xp-period' });
@@ -66,7 +70,7 @@ export default {
     periodSel.addEventListener('change', () => { f.period = periodSel.value; store.set('xpPeriod', f.period); load(); });
     catSel.addEventListener('change', () => { f.category = catSel.value; load(); });
     const filters = h('div', { class: 'xp-filters' }, fundSel, periodSel, catSel, search,
-      h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => fundsDialog() }, 'Manage funds'));
+      canEdit ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => fundsDialog() }, 'Manage funds') : null);
 
     const body = h('div', {});
     el.append(head, filters, body);
@@ -105,8 +109,8 @@ export default {
       if (!r.funds.length || !r.funds.some((x) => x.count)) {
         body.append(h('div', { class: 'card' }, emptyState({
           iconName: 'wallet', title: 'No expenses yet',
-          text: 'Add your first expense, or import your petty cash Excel sheet. Opsly reads tables with Date, Details, Expense, Cash Received and Balance columns.',
-          action: { label: 'Import Excel', icon: 'upload', onClick: () => importDialog() },
+          text: canEdit ? 'Add your first expense, or import your petty cash Excel sheet. Opsly reads tables with Date, Details, Expense, Cash Received and Balance columns.' : 'Nothing has been added yet.',
+          action: canEdit ? { label: 'Import Excel', icon: 'upload', onClick: () => importDialog() } : null,
         })));
         return;
       }
@@ -114,9 +118,10 @@ export default {
       const selectedFunds = f.fund === 'all' ? r.funds : r.funds.filter((x) => String(x.id) === String(f.fund));
       const balanceNow = selectedFunds.reduce((a, x) => a + x.balance, 0);
       const periodName = f.period === 'all' ? 'All time' : fmtMonth(f.period.slice(6));
-      body.append(
+      // Native append() would print a skipped (null) section as the text "null", so drop those first.
+      body.append(...[
         h('div', { class: 'grid-stats xp-tiles' },
-          tile('Balance now', fmtMoney(balanceNow), f.fund === 'all' ? `${selectedFunds.length} funds` : selectedFunds[0]?.name, balanceNow < 0 ? 'attention' : 'brand', balanceNow < 0 ? 'Overspent: more was paid out than came in.' : null),
+          tile('Balance now', fmtMoney(balanceNow), f.fund === 'all' ? `${selectedFunds.length} fund${selectedFunds.length === 1 ? '' : 's'}` : selectedFunds[0]?.name, balanceNow < 0 ? 'attention' : 'brand', balanceNow < 0 ? 'Overspent: more was paid out than came in.' : null),
           tile('Spent', fmtMoney(t.spent), periodName),
           tile('Received', fmtMoney(t.received), periodName),
           tile('Entries', String(t.count), f.period === 'all' ? 'all time' : `balance at month end ${fmtMoney(t.closingBalance)}`)),
@@ -132,7 +137,7 @@ export default {
               items: r.byMonth, series: [{ key: 'spent', label: 'Spent' }, { key: 'received', label: 'Received' }],
               xLabel: (m) => fmtMonthShort(m.month), title: (m) => fmtMonth(m.month), format: fmtMoney, tick: fmtCompact, caption: 'Money spent and received per month', firstColumn: 'Month',
             }) : h('p', { class: 'muted small' }, 'Nothing yet.'))),
-        entryList(r));
+        entryList(r)].filter(Boolean));
     }
 
     function tile(label, value, sub, cls = '', note = null) {
@@ -172,7 +177,7 @@ export default {
         h('div', { class: 'xp-card-head' },
           h('h2', {}, filtered ? `${t.shownCount} matching entries` : 'Entries'),
           h('span', { class: 'muted small' }, filtered ? `Spent ${fmtMoney(t.shownSpent)} · Received ${fmtMoney(t.shownReceived)}` : f.period === 'all' ? '' : `Opening balance ${fmtMoney(t.openingBalance)}`),
-          h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-testid': 'xp-removed', onclick: () => removedDialog() }, icon('undo'), 'Removed entries')),
+          canEdit ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-testid': 'xp-removed', onclick: () => removedDialog() }, icon('undo'), 'Removed entries') : null),
         list, r.truncated ? h('p', { class: 'muted small xp-empty' }, 'Showing the latest 2,000 entries. Choose a month to see older ones.') : null);
     }
 
@@ -217,6 +222,11 @@ export default {
         field('Quantity', qtyIn), field('Vendor / paid to', vendorIn),
         field('Paid via', methodIn), h('div', { class: 'full' }, field('Note', noteIn)));
       form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
+      if (!canEdit) {
+        form.querySelectorAll('input, select, textarea, button').forEach((x) => { x.disabled = true; });
+        if (current.fund_id && !meta.funds.some((x) => x.id === current.fund_id)) fundIn.prepend(h('option', { value: String(current.fund_id) }, current.fund_name ?? 'Fund'));
+        fundIn.value = String(current.fund_id);
+      }
 
       const extras = h('div', {});
       if (!isNew) {
@@ -225,13 +235,13 @@ export default {
       }
       const saveBtn = h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'xp-save', onclick: () => save() }, icon('check'), isNew ? 'Add' : 'Save');
       const m = modal({
-        title: isNew ? (kind === 'expense' ? 'Add expense' : 'Cash received') : 'Edit entry', label: 'expense-editor',
+        title: isNew ? (kind === 'expense' ? 'Add expense' : 'Cash received') : canEdit ? 'Edit entry' : 'Entry details', label: 'expense-editor',
         body: [form, extras],
-        footer: [
+        footer: !canEdit ? [h('button', { class: 'btn btn-primary', type: 'button', onclick: () => m.close() }, 'Close')] : [
           !isNew ? h('button', { class: 'btn btn-ghost xp-delete', type: 'button', 'data-testid': 'xp-delete', onclick: () => remove() }, icon('trash'), 'Delete') : null,
           h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), saveBtn],
       });
-      setTimeout(() => (isNew ? amountIn : detailsIn).focus(), 0);
+      if (canEdit) setTimeout(() => (isNew ? amountIn : detailsIn).focus(), 0);
 
       async function save() {
         [amountIn, dateIn, detailsIn, newFund].forEach((x) => setFieldError(x, null));
@@ -291,14 +301,14 @@ export default {
           h('span', { class: 'file-icon' }, icon(r.image ? 'image' : 'file')),
           h('span', { class: 'file-meta' }, h('a', { class: 'file-name', href: `/api/expense-receipts/${r.id}?inline=1`, target: '_blank', rel: 'noopener' }, r.filename),
             h('span', { class: 'muted small' }, `${fmtBytes(r.size)} · ${r.user_name ?? ''} · ${timeAgo(r.created_at)}`)),
-          h('button', { class: 'btn btn-ghost btn-icon btn-sm', type: 'button', 'aria-label': `Remove ${r.filename}`, onclick: async () => {
+          !canEdit ? null : h('button', { class: 'btn btn-ghost btn-icon btn-sm', type: 'button', 'aria-label': `Remove ${r.filename}`, onclick: async () => {
             try {
               await del(`/expense-receipts/${r.id}`);
               list = list.filter((x) => x.id !== r.id); draw(); load();
               toast(`Removed ${r.filename}.`, { action: { label: 'Undo', icon: 'undo', fn: async () => { const x = await post(`/expense-receipts/${r.id}/restore`); list.push(x.receipt); draw(); load(); } } });
             } catch (err) { toastError(err); }
           } }, icon('trash')))));
-        if (!list.length) ul.append(h('li', { class: 'file-empty muted small' }, 'No receipt yet. Add a photo or PDF of the bill.'));
+        if (!list.length) ul.append(h('li', { class: 'file-empty muted small' }, canEdit ? 'No receipt yet. Add a photo or PDF of the bill.' : 'No receipt.'));
       };
       input.addEventListener('change', async () => {
         for (const file of [...input.files]) {
@@ -314,7 +324,7 @@ export default {
       draw();
       return h('div', { class: 'xp-section' },
         h('div', { class: 'xp-section-head' }, h('h3', {}, 'Receipts'), status,
-          h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => input.click() }, icon('paperclip'), 'Add receipt'), input),
+          canEdit ? h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => input.click() }, icon('paperclip'), 'Add receipt') : null, input),
         ul);
     }
 

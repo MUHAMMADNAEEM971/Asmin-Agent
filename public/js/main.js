@@ -3,9 +3,9 @@ import { h, icon } from './dom.js';
 import { get, post, setCsrf } from './api.js';
 import { state, setUsers, setOptions, on, emit, isAdmin, isManager } from './state.js';
 import { toast, toastError } from './ui.js';
-import { buildShell, NAV } from './shell.js';
+import { buildShell, NAV, canSeeExpenses } from './shell.js';
 import { openEditor, closeEditor, editorIsDirty, editorIsOpen } from './editor.js';
-import { renderLogin, renderSetup, renderForced2fa } from './views/auth.js';
+import { renderLogin, renderSetup, renderForced2fa, renderReset, renderForgot } from './views/auth.js';
 import home from './views/home.js';
 import tasks from './views/tasks.js';
 import board from './views/board.js';
@@ -68,6 +68,11 @@ async function renderView(path) {
   if ((ADMIN_ONLY.has(path) && !isAdmin()) || (MANAGER_ONLY.has(path) && !isManager())) {
     el.append(h('div', { class: 'card empty' }, h('div', { class: 'art' }, icon('lock')), h('h3', {}, ADMIN_ONLY.has(path) ? 'Admins only' : 'Managers and admins only'),
       h('p', {}, 'You do not have permission to view this page.'), h('a', { class: 'btn btn-primary', href: '#/home' }, 'Go home')));
+    return;
+  }
+  if (path === '/expenses' && !canSeeExpenses()) {
+    el.append(h('div', { class: 'card empty' }, h('div', { class: 'art' }, icon('lock')), h('h3', {}, 'No access to Expenses'),
+      h('p', {}, 'Ask your admin to give you access on the People page.'), h('a', { class: 'btn btn-primary', href: '#/home' }, 'Go home')));
     return;
   }
   try {
@@ -164,12 +169,34 @@ on('sign-out', async () => {
   toast('You have been signed out.');
 });
 
-window.addEventListener('hashchange', () => { route().catch(toastError); });
+window.addEventListener('hashchange', () => {
+  const m = location.hash.match(/^#\/reset\?(?:.*&)?token=([A-Za-z0-9_-]{20,100})/);
+  if (m) { shell?.destroy(); shell = null; currentPath = null; showReset(m[1]); return; }
+  route().catch(toastError);
+});
 window.addEventListener('beforeunload', (e) => {
   if (editorIsDirty()) { e.preventDefault(); e.returnValue = ''; }
 });
 
+/** The emailed reset link opens #/reset?token=…; it works whether or not someone is signed in here. */
+function showReset(token) {
+  document.title = 'Reset password · Opsly';
+  const onSuccess = (res) => startApp(res).catch(toastError);
+  renderReset(root, {
+    token,
+    onDone: ({ message, email, forgot } = {}) => {
+      history.replaceState(null, '', `${location.pathname}#/home`); // the used token leaves the address bar
+      setCsrf(null);
+      state.me = null;
+      if (forgot) renderForgot(root, { onSuccess });
+      else renderLogin(root, { onSuccess, notice: message, email });
+    },
+  });
+}
+
 async function boot() {
+  const resetMatch = location.hash.match(/^#\/reset\?(?:.*&)?token=([A-Za-z0-9_-]{20,100})/);
+  if (resetMatch) { showReset(resetMatch[1]); return; }
   try {
     const { needsSetup } = await get('/setup/status');
     if (needsSetup) {

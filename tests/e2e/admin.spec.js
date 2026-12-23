@@ -49,9 +49,9 @@ test.describe('People', () => {
     await dlg.getByRole('button', { name: 'Add person' }).click();
     const userRow = page.locator(`tr[data-user-email="${email}"]`);
     await expect(userRow).toBeVisible();
-    await expect(userRow.getByRole('combobox')).toHaveValue('manager');
+    await expect(userRow.getByRole('combobox', { name: /^Role for/ })).toHaveValue('manager');
 
-    await userRow.getByRole('combobox').selectOption('member');
+    await userRow.getByRole('combobox', { name: /^Role for/ }).selectOption('member');
     await expect(page.locator('.toast').filter({ hasText: 'is now member' })).toBeVisible();
 
     await userRow.getByRole('button', { name: 'Deactivate' }).click();
@@ -77,7 +77,7 @@ test.describe('People', () => {
 
   test('NEGATIVE: admin cannot change their own role from the UI', async ({ page }) => {
     await gotoView(page, '/users');
-    await expect(page.locator('tr[data-user-email="admin@asmin.test"]').getByRole('combobox')).toBeDisabled();
+    await expect(page.locator('tr[data-user-email="admin@asmin.test"]').getByRole('combobox', { name: /^Role for/ })).toBeDisabled();
   });
 });
 

@@ -271,6 +271,17 @@ export function openDb(dbPath) {
       deleted_by  INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_expense_receipts ON expense_receipts(expense_id);
+    -- Password-reset links: only a hash of the token is kept; each works once and expires.
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id          INTEGER PRIMARY KEY,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      token_hash  TEXT NOT NULL UNIQUE,
+      created_at  INTEGER NOT NULL,
+      expires_at  INTEGER NOT NULL,
+      used_at     INTEGER,
+      ip          TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id, created_at);
     CREATE TRIGGER IF NOT EXISTS expense_history_no_update BEFORE UPDATE ON expense_history
       BEGIN SELECT RAISE(ABORT, 'expense history is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS expense_history_no_delete BEFORE DELETE ON expense_history
@@ -293,7 +304,7 @@ export function openDb(dbPath) {
 // and widens the repeat options. SQLite cannot change a CHECK constraint in place,
 // so the tasks table is rebuilt inside one transaction, after a full backup copy.
 // Version 4 adds the expenses tables (created above with CREATE TABLE IF NOT EXISTS).
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -330,6 +341,8 @@ function migrate(db, dbPath) {
     backup_codes: "TEXT NOT NULL DEFAULT '[]'",
   });
   addColumns(db, 'tasks', { sla_start_minutes: 'INTEGER', sla_done_minutes: 'INTEGER', started_at: 'INTEGER' });
+  // Version 5: per-person Expenses access (NULL = the role's default: admin/manager edit, member none).
+  addColumns(db, 'users', { expense_access: "TEXT CHECK (expense_access IS NULL OR expense_access IN ('none','view','edit'))" });
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }

@@ -11,6 +11,7 @@ import { readXlsxSheets, writeXlsx } from '../xlsx.js';
 import { expensesPdf } from '../expensePdf.js';
 import { parseCsv } from '../importer.js';
 import { checkUpload, TYPES } from './attachments.js';
+import { expenseAccess } from '../access.js';
 import {
   EXPENSE_CATEGORIES, CATEGORY_VALUES, PAYMENT_METHODS, MAX_AMOUNT, toMinor, readCashBook, planImport, suggestFund,
 } from '../cashbook.js';
@@ -63,7 +64,16 @@ export function validateExpense(body, { partial = false } = {}) {
 }
 
 export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, requireRole, tx, now }) {
-  const staff = [requireAuth, requireRole('admin', 'manager')];
+  // Who may see and change expenses: admins always edit; others follow their per-person setting
+  // (users.expense_access), which defaults to edit for managers and no access for members.
+  const need = (level) => (req, res, next) => {
+    const have = expenseAccess(req.user);
+    if (have === 'edit' || (level === 'view' && have === 'view')) return next();
+    audit(req, 'access.denied', req.originalUrl, { method: req.method, expenses: have });
+    res.status(403).json({ error: have === 'view' ? 'You can view expenses but not change them.' : 'You do not have permission to do this.' });
+  };
+  const viewers = [requireAuth, need('view')];
+  const editors = [requireAuth, need('edit')];
   const receiptDir = path.join(dir, 'receipts');
   fs.mkdirSync(receiptDir, { recursive: true, mode: 0o700 });
 
@@ -121,11 +131,11 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     });
   }
 
-  app.get('/api/expenses/meta', ...staff, (req, res) => {
+  app.get('/api/expenses/meta', ...viewers, (req, res) => {
     res.json({ funds: funds(), categories: EXPENSE_CATEGORIES, methods: PAYMENT_METHODS });
   });
 
-  app.post('/api/expense-funds', ...staff, wrap((req, res) => {
+  app.post('/api/expense-funds', ...editors, wrap((req, res) => {
     const name = str(req.body?.name, 60);
     if (!name) throw new HttpError(400, 'Give the fund a name.');
     if (db.prepare('SELECT 1 FROM cash_funds WHERE name = ? COLLATE NOCASE').get(name)) throw new HttpError(409, 'A fund with this name already exists.');
@@ -134,7 +144,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     res.status(201).json({ fund: funds().find((x) => x.id === f.id) });
   }));
 
-  app.patch('/api/expense-funds/:id(\\d+)', ...staff, wrap((req, res) => {
+  app.patch('/api/expense-funds/:id(\\d+)', ...editors, wrap((req, res) => {
     const f = fundRow(req.params.id);
     if (!f) throw new HttpError(404, 'Fund not found.');
     const name = str(req.body?.name, 60);
@@ -148,7 +158,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
 
   // List with filters. Balances are always worked out over the whole fund, then filtered,
   // so the "balance" column is right whatever filter is on.
-  app.get('/api/expenses', ...staff, wrap((req, res) => {
+  app.get('/api/expenses', ...viewers, wrap((req, res) => {
     const q = req.query;
     const fundIds = fundIdsOf(q);
     const from = dateOf(q.from, 'From');
@@ -200,7 +210,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     FROM expense_receipts r LEFT JOIN users u ON u.id = r.user_id WHERE r.expense_id = ? ORDER BY r.id`).all(id)
     .map((r) => ({ ...r, image: !!TYPES[extOf(r.filename)]?.image }));
 
-  app.get('/api/expenses/:id(\\d+)', ...staff, wrap((req, res) => {
+  app.get('/api/expenses/:id(\\d+)', ...viewers, wrap((req, res) => {
     const e = loadExpense(req.params.id);
     const hist = db.prepare(`SELECT h.*, u.name AS user_name FROM expense_history h LEFT JOIN users u ON u.id = h.user_id
       WHERE h.expense_id = ? ORDER BY h.id DESC`).all(e.id).map((h) => ({ ...h, changes: JSON.parse(h.changes) }));
@@ -208,7 +218,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     res.json({ entry: { ...pub(e), fund_name: fundRow(e.fund_id)?.name }, history: hist, receipts: all.filter((r) => !r.deleted_at), removedReceipts: all.filter((r) => r.deleted_at) });
   }));
 
-  app.post('/api/expenses', ...staff, wrap((req, res) => {
+  app.post('/api/expenses', ...editors, wrap((req, res) => {
     const v = validateExpense(req.body);
     const f = fundRow(v.fund_id);
     if (!f) throw new HttpError(400, 'Choose a fund.', { errors: { fund_id: 'Choose a fund.' } });
@@ -225,7 +235,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     res.status(201).json({ entry: pub(loadExpense(id)) });
   }));
 
-  app.patch('/api/expenses/:id(\\d+)', ...staff, wrap((req, res) => {
+  app.patch('/api/expenses/:id(\\d+)', ...editors, wrap((req, res) => {
     const version = Number(req.body?.version);
     if (!Number.isInteger(version)) throw new HttpError(400, 'Missing version. Reload and try again.');
     const v = validateExpense(req.body, { partial: true });
@@ -251,7 +261,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     res.json({ entry: pub(result.e) });
   }));
 
-  app.delete('/api/expenses/:id(\\d+)', ...staff, wrap((req, res) => {
+  app.delete('/api/expenses/:id(\\d+)', ...editors, wrap((req, res) => {
     const e = loadExpense(req.params.id);
     if (e.deleted_at) throw new HttpError(409, 'This entry was already removed.');
     tx(db, () => {
@@ -262,7 +272,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     res.json({ ok: true });
   }));
 
-  app.post('/api/expenses/:id(\\d+)/restore', ...staff, wrap((req, res) => {
+  app.post('/api/expenses/:id(\\d+)/restore', ...editors, wrap((req, res) => {
     const e = loadExpense(req.params.id);
     if (!e.deleted_at) throw new HttpError(409, 'This entry is not removed.');
     tx(db, () => {
@@ -274,7 +284,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
   }));
 
   // ---------- receipts ----------
-  app.post('/api/expenses/:id(\\d+)/receipts', ...staff, wrap((req, res) => {
+  app.post('/api/expenses/:id(\\d+)/receipts', ...editors, wrap((req, res) => {
     const e = loadExpense(req.params.id);
     if (e.deleted_at) throw new HttpError(409, 'This entry was removed. Restore it first.');
     const file = checkUpload(req.body ?? {});
@@ -302,7 +312,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     if (!r) throw new HttpError(404, 'Receipt not found.');
     return r;
   };
-  app.get('/api/expense-receipts/:id(\\d+)', ...staff, wrap((req, res) => {
+  app.get('/api/expense-receipts/:id(\\d+)', ...viewers, wrap((req, res) => {
     const r = loadReceipt(req.params.id);
     const p = path.join(receiptDir, r.storage_key);
     if (!fs.existsSync(p)) throw new HttpError(410, 'This file is missing from the server storage.');
@@ -317,7 +327,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     res.setHeader('Cache-Control', 'private, no-store');
     fs.createReadStream(p).pipe(res);
   }));
-  app.delete('/api/expense-receipts/:id(\\d+)', ...staff, wrap((req, res) => {
+  app.delete('/api/expense-receipts/:id(\\d+)', ...editors, wrap((req, res) => {
     const r = loadReceipt(req.params.id);
     if (r.deleted_at) throw new HttpError(409, 'This receipt was already removed.');
     tx(db, () => {
@@ -327,7 +337,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     audit(req, 'expense.receipt_removed', `expense:${r.expense_id}`, { id: r.id, filename: r.filename });
     res.json({ ok: true });
   }));
-  app.post('/api/expense-receipts/:id(\\d+)/restore', ...staff, wrap((req, res) => {
+  app.post('/api/expense-receipts/:id(\\d+)/restore', ...editors, wrap((req, res) => {
     const r = loadReceipt(req.params.id);
     if (!r.deleted_at) throw new HttpError(409, 'This receipt is not removed.');
     tx(db, () => {
@@ -387,7 +397,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     return { plan: planImport({ tables, fundFor, existing: existingFor(names) }), fundFor };
   };
 
-  app.post('/api/expenses/import/preview', ...staff, awrap(async (req, res) => {
+  app.post('/api/expenses/import/preview', ...editors, awrap(async (req, res) => {
     const { filename, tables } = await readUpload(req.body);
     const { plan, fundFor } = planFor(tables, req.body);
     res.json({
@@ -409,7 +419,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     });
   }));
 
-  app.post('/api/expenses/import/commit', ...staff, awrap(async (req, res) => {
+  app.post('/api/expenses/import/commit', ...editors, awrap(async (req, res) => {
     const { filename, tables } = await readUpload(req.body);
     const result = tx(db, () => {
       // Plan inside the transaction so two imports at once cannot both add the same rows.
@@ -441,7 +451,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
   }));
 
   // ---------- export ----------
-  app.get('/api/expenses/export', ...staff, awrap(async (req, res) => {
+  app.get('/api/expenses/export', ...viewers, awrap(async (req, res) => {
     const format = req.query.format;
     if (!['csv', 'xlsx', 'pdf'].includes(format)) throw new HttpError(400, 'Choose CSV, Excel or PDF.');
     const fundIds = fundIdsOf(req.query);

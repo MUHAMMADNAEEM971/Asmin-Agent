@@ -20,6 +20,8 @@ import { mountTwoFactor, twoFactorHelpers } from './routes/twofa.js';
 import { mountAttachments } from './routes/attachments.js';
 import { mountApprovals } from './routes/approvals.js';
 import { mountReports } from './routes/reports.js';
+import { expenseAccess, EXPENSE_ACCESS } from './access.js';
+import { mountPasswordReset } from './routes/passwordReset.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -44,6 +46,11 @@ export function createApp({
   secureCookies = false,
   // Set by server/index.js when the database sits where a redeploy could replace it; admins see a warning.
   storageAtRisk = false,
+  // { send({to, subject, text, html}) } for password-reset email; null = not set up (see server/mailer.js).
+  mailer = null,
+  resetRateLimit = 10, // forgot/reset requests per IP per 15 minutes
+  // Origin used in emailed links (APP_ORIGIN); defaults to the request's own origin.
+  appOrigin = process.env.APP_ORIGIN?.replace(/\/+$/, '') || '',
   // Uploaded files live next to the database (e.g. ~/asmin-data/attachments), outside the app folder,
   // so a redeploy never removes them.
   attachmentsDir = dbPath === ':memory:'
@@ -76,7 +83,8 @@ export function createApp({
   }
 
   const now = () => Date.now();
-  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, twoFactor: !!u.totp_enabled };
+  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, twoFactor: !!u.totp_enabled,
+    expenseAccess: expenseAccess(u), expenseAccessSet: u.expense_access ?? null };
 
   function audit(req, action, target = null, details = {}, user = req.user) {
     db.prepare(`INSERT INTO audit_log (user_id, user_email, action, target, details, ip, user_agent, created_at)
@@ -129,7 +137,8 @@ export function createApp({
       }
       // Sign-in/setup start a new session, so they need no token from an old one
       // (still protected by the JSON-only + same-origin checks above).
-      const startsSession = req.path === '/auth/login' || req.path === '/auth/2fa' || req.path === '/setup';
+      // Sign-in steps and the password-reset routes don't act for a session, so they need no CSRF token.
+      const startsSession = ['/auth/login', '/auth/2fa', '/setup', '/auth/forgot', '/auth/reset', '/auth/reset/check'].includes(req.path);
       if (req.session && !startsSession && req.get('x-csrf-token') !== req.session.csrf) {
         return res.status(403).json({ error: 'Security token missing or expired. Please reload the page.' });
       }
@@ -190,6 +199,7 @@ export function createApp({
 
   const authCtx = { db, audit, startSession, wrap, requireAuth, requireRole, publicUser, now, maxFailedLogins, lockMs, loginRateLimit, tx };
   mountTwoFactor(app, authCtx);
+  mountPasswordReset(app, { db, audit, wrap, now, mailer, appOrigin, resetRateLimit });
 
   app.post('/api/auth/login', rateLimiter({ windowMs: MIN, max: loginRateLimit }), wrap((req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
@@ -263,6 +273,13 @@ export function createApp({
   }));
 
   // ---------- users ----------
+  // "default" or null = follow the role (manager: edit, member: none); admins always have edit.
+  function expenseAccessInput(v) {
+    if (v === undefined || v === null || v === '' || v === 'default') return undefined;
+    if (!EXPENSE_ACCESS.includes(v)) throw new HttpError(400, 'Expenses access must be No access, Can view or Can edit.', { field: 'expense_access' });
+    return v;
+  }
+
   app.get('/api/users', requireAuth, (req, res) => {
     res.json(db.prepare('SELECT * FROM users ORDER BY active DESC, name COLLATE NOCASE').all().map(publicUser));
   });
@@ -273,10 +290,11 @@ export function createApp({
     if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) {
       throw new HttpError(409, 'A user with this email already exists.', { field: 'email' });
     }
-    const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?,?,?,?,?)')
-      .run(email, name, hashPassword(req.body.password), role, now());
+    const access = expenseAccessInput(req.body?.expense_access);
+    const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at, expense_access) VALUES (?,?,?,?,?,?)')
+      .run(email, name, hashPassword(req.body.password), role, now(), access ?? null);
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));
-    audit(req, 'user.created', `user:${u.id}`, { email, role });
+    audit(req, 'user.created', `user:${u.id}`, { email, role, ...(access ? { expense_access: access } : {}) });
     res.status(201).json(publicUser(u));
   }));
 
@@ -292,6 +310,7 @@ export function createApp({
       patch.role = body.role;
     }
     if (body.active !== undefined) patch.active = body.active ? 1 : 0;
+    if (body.expense_access !== undefined) patch.expense_access = expenseAccessInput(body.expense_access) ?? null;
     if (id === req.user.id && (patch.role && patch.role !== 'admin' || patch.active === 0)) {
       throw new HttpError(400, 'You cannot remove your own admin access or deactivate yourself.');
     }

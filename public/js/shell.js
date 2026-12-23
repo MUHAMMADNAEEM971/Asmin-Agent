@@ -13,7 +13,7 @@ export const NAV = [
   { path: '/calendar', label: 'Calendar', icon: 'calendar' },
   { path: '/templates', label: 'Templates', icon: 'template' },
   { path: '/import', label: 'Import & export', icon: 'upload' },
-  { path: '/expenses', label: 'Expenses', icon: 'wallet', manager: true },
+  { path: '/expenses', label: 'Expenses', icon: 'wallet', expenses: true }, // shown to anyone with view or edit access
   { path: '/reports', label: 'Reports', icon: 'chart', manager: true },
   { section: 'Admin' },
   { path: '/trash', label: 'Trash', icon: 'trash' },
@@ -21,6 +21,9 @@ export const NAV = [
   { path: '/audit', label: 'Audit log', icon: 'shield', admin: true },
   { path: '/settings', label: 'Settings', icon: 'settings' },
 ];
+
+export const canSeeExpenses = () => ['view', 'edit'].includes(state.me?.expenseAccess);
+export const canEditExpenses = () => state.me?.expenseAccess === 'edit';
 
 // ---------- theme ----------
 export const currentThemePref = () => localStorage.getItem('opsly:theme') || 'system';
@@ -132,7 +135,7 @@ export function quickAdd({ onMore, onCreated, inSheet = false }) {
 
 // ---------- shell ----------
 export function buildShell({ navigate, newTask, openTask }) {
-  const visible = NAV.filter((n) => (!n.admin || isAdmin()) && (!n.manager || isManager()));
+  const visible = NAV.filter((n) => (!n.admin || isAdmin()) && (!n.manager || isManager()) && (!n.expenses || canSeeExpenses()));
   const links = new Map();
   const navLink = (n, cls = 'nav-link') => {
     const a = h('a', { class: cls, href: `#${n.path}`, 'data-path': n.path }, icon(n.icon), h('span', {}, n.label));
