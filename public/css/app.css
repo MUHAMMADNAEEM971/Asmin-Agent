@@ -188,6 +188,9 @@ svg.icon { width: 20px; height: 20px; flex: none; stroke: currentColor; fill: no
 }
 
 .bottomnav, .fab { display: none; }
+.storage-banner {
+  background: var(--brand); color: #fff; text-align: center; padding: 8px 12px; font-weight: 600; font-size: .9rem; overflow-wrap: anywhere;
+}
 .offline-banner {
   background: var(--accent); color: var(--accent-ink); text-align: center; padding: 6px 12px; font-weight: 600; font-size: .9rem;
 }

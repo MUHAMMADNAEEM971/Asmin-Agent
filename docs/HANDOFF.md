@@ -74,7 +74,7 @@ npm run test:e2e
 ```
 
 - `npm start` serves http://127.0.0.1:3000. Environment variables: PORT, HOST, DB_PATH, COOKIE_SECURE=1, TRUST_PROXY=1.
-- `npm run test:unit` runs 44 tests.
+- `npm run test:unit` runs 46 tests.
 - `npm run test:e2e` runs the Playwright suite (~2 min) on 6 device profiles.
 
 - On the first visit (empty database) the app shows a **Setup** screen that creates the first admin. After that there is no public sign-up; admins add people.
@@ -134,7 +134,7 @@ npm run test:e2e
 - [ ] Offline editing with a sync queue (today drafts are kept locally and saving needs the network).
 - [ ] Add WebKit/Firefox projects when the browsers are available (`npx playwright install webkit firefox`).
 - [x] Hosting target chosen: **Hostinger Web App from GitHub**. Guide: `docs/DEPLOY-HOSTINGER.md`. The same-origin check compares host only (not scheme), so it works behind an HTTPS proxy. `PORT` may be a number or a socket path.
-- [ ] Confirm on Hostinger that the SQLite file at `DB_PATH` survives a redeploy (not yet verified). Keep `DB_PATH=~/asmin-data/asmin.db` (the user's live setting) even after the rename.
+- [ ] Confirm on Hostinger that the data survives a redeploy. **On 2026-12-23 it did not:** the log showed `Opsly database: (default in the data folder)` (DB_PATH not reaching the app), so each deploy wiped the database. Fixed in code: `chooseDbPath()` in server/db.js uses `~/asmin-data/asmin.db` whenever PORT is set and DB_PATH is missing; a database inside the app folder logs a WARNING and shows admins a banner (`storageAtRisk`). Keep `DB_PATH=~/asmin-data/asmin.db`.
 - [ ] Optional: a Dockerfile for other hosts.
 
 ## 8. Branches

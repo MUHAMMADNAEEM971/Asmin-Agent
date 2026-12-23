@@ -166,3 +166,21 @@ test('DB_PATH: empty or blank falls back to the default; "~user" is not treated 
   assert.equal(resolveDbPath('   ', '/srv/app'), undefined);
   assert.equal(resolveDbPath('~other/a.db', '/srv/app'), '/srv/app/~other/a.db');
 });
+
+test('chooseDbPath: on a host the data stays outside the app folder, even without DB_PATH', async () => {
+  const { chooseDbPath } = await import('../../server/db.js');
+  const appRoot = '/home/u1/domains/site/hbuilds/app';
+  const home = '/home/u1';
+  // The live-site bug: PORT set by the host, DB_PATH missing → must not use the app folder.
+  assert.deepEqual(chooseDbPath({ env: { PORT: '3000' }, appRoot, home }).dbPath, '/home/u1/asmin-data/asmin.db');
+  assert.equal(chooseDbPath({ env: { PORT: '3000' }, appRoot, home }).persistent, true);
+  assert.equal(chooseDbPath({ env: { PORT: '3000', DB_PATH: '~/asmin-data/asmin.db' }, appRoot, home }).dbPath.endsWith('/asmin-data/asmin.db'), true);
+  assert.equal(chooseDbPath({ env: { DB_PATH: '/srv/x.db' }, appRoot, home }).dbPath, '/srv/x.db');
+  // NEGATIVE: a DB_PATH inside the app folder is reported as not safe; local runs keep the data/ default.
+  const inApp = chooseDbPath({ env: { PORT: '3000', DB_PATH: 'data/asmin.db' }, appRoot, home });
+  assert.equal(inApp.dbPath, '/home/u1/domains/site/hbuilds/app/data/asmin.db');
+  assert.equal(inApp.persistent, false);
+  assert.equal(chooseDbPath({ env: {}, appRoot, home }).dbPath, undefined);
+  // A home folder inside the app folder is never used as the safe place.
+  assert.equal(chooseDbPath({ env: { PORT: '3000' }, appRoot, home: appRoot }).dbPath, undefined);
+});

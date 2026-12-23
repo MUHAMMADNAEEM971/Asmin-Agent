@@ -40,7 +40,9 @@ Open your site's address straight away and create the **owner (admin)** account.
 
 ## 5. Check that your data survives a redeploy
 
-This hasn't been tested on Hostinger yet, so check it once:
+On 2026-12-23 the live site lost its data on a redeploy: the runtime log said `Opsly database: (default in the data folder)`, so `DB_PATH` had not reached the app and the database was inside the app folder (`hbuilds`), which Hostinger rebuilds on every deploy. Since that fix, when the host gives a `PORT` and `DB_PATH` is missing, Opsly stores the data in `~/asmin-data/asmin.db` by itself, and the log says `(DB_PATH not set; using the home folder so updates keep the data)`. If the data is ever inside the app folder, the log prints a WARNING and admins see a blue banner in the app.
+
+Check it once after each change to hosting settings:
 
 1. Create a test task.
 2. In hPanel, click **Redeploy** (or push any small change to `main`).

@@ -187,7 +187,10 @@ export function buildShell({ navigate, newTask, openTask }) {
     setTimeout(() => q.input.focus(), 50);
   }
 
-  const root = h('div', { class: 'shell' }, sidebar, h('div', { class: 'main' }, offline, topbar, content), bottom, fab);
+  // Admin-only: the database is inside the app folder, so the next update could wipe it.
+  const storage = state.me.storageAtRisk ? h('div', { class: 'storage-banner', role: 'alert', 'data-testid': 'storage-warning' },
+    'Data is stored inside the app folder, so the next update can erase it. In your host, set DB_PATH=~/asmin-data/asmin.db and redeploy.') : null;
+  const root = h('div', { class: 'shell' }, sidebar, h('div', { class: 'main' }, storage, offline, topbar, content), bottom, fab);
 
   // keyboard shortcuts
   let gPressed = 0;

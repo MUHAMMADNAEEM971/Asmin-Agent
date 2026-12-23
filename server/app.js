@@ -42,6 +42,8 @@ export function createApp({
   lockMs = 15 * MIN,
   loginRateLimit = 20,
   secureCookies = false,
+  // Set by server/index.js when the database sits where a redeploy could replace it; admins see a warning.
+  storageAtRisk = false,
   // Uploaded files live next to the database (e.g. ~/asmin-data/attachments), outside the app folder,
   // so a redeploy never removes them.
   attachmentsDir = dbPath === ':memory:'
@@ -242,7 +244,7 @@ export function createApp({
   }));
 
   app.get('/api/auth/me', requireAuth, (req, res) => res.json({
-    user: { ...publicUser(req.user), mustSetup2fa: twoFa.mustSetup(req.user) }, csrf: req.session.csrf,
+    user: { ...publicUser(req.user), mustSetup2fa: twoFa.mustSetup(req.user), ...(storageAtRisk && req.user.role === 'admin' ? { storageAtRisk: true } : {}) }, csrf: req.session.csrf,
   }));
 
   app.post('/api/auth/password', requireAuth, wrap((req, res) => {

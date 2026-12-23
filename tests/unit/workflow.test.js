@@ -65,3 +65,32 @@ test('late filter and approval rule through the API', async () => {
     assert.equal(row.sla[0].state, 'late');
   } finally { srv.close(); }
 });
+
+test('storage warning: admins are told when the database could be wiped by an update; members and safe setups are not', async () => {
+  const run = async (storageAtRisk) => {
+    const { app } = createApp({ dbPath: ':memory:', storageAtRisk });
+    const srv = app.listen(0);
+    const B = `http://127.0.0.1:${srv.address().port}`;
+    let cookie = ''; let csrf = '';
+    const call = async (method, url, body) => {
+      const r = await fetch(B + url, { method, headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+      const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+      const json = await r.json(); if (json?.csrf) csrf = json.csrf;
+      return json;
+    };
+    try {
+      await call('POST', '/api/setup', { name: 'Ann Admin', email: 'boss@x.io', password: 'Blue7Harbor99' });
+      const admin = (await call('GET', '/api/auth/me')).user;
+      await call('POST', '/api/users', { name: 'Mo Member', email: 'mo@x.io', password: 'Green9Valley11', role: 'member' });
+      cookie = ''; csrf = '';
+      await call('POST', '/api/auth/login', { email: 'mo@x.io', password: 'Green9Valley11' });
+      const member = (await call('GET', '/api/auth/me')).user;
+      return { admin, member };
+    } finally { srv.close(); }
+  };
+  const risky = await run(true);
+  assert.equal(risky.admin.storageAtRisk, true);
+  assert.equal(risky.member.storageAtRisk, undefined);
+  const safe = await run(false);
+  assert.equal(safe.admin.storageAtRisk, undefined);
+});

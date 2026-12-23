@@ -16,6 +16,26 @@ export function resolveDbPath(value, appRoot) {
   return path.resolve(appRoot, v);
 }
 
+/**
+ * Where the database lives when the server starts.
+ * - DB_PATH set: use it.
+ * - Running on a host (the host gives us PORT) and DB_PATH missing: keep the data in the home folder,
+ *   ~/asmin-data/asmin.db. Hosts like Hostinger rebuild the app folder on every deploy, so a database
+ *   inside it would be wiped by each update. This happened once on the live site when DB_PATH was not
+ *   passed to the app.
+ * - Locally (no PORT): the app's own data/ folder.
+ * Returns { dbPath, persistent, note }.
+ */
+export function chooseDbPath({ env = process.env, appRoot, home = os.homedir() }) {
+  const set = resolveDbPath(env.DB_PATH, appRoot);
+  const inside = (p) => { const r = path.relative(path.resolve(appRoot), path.resolve(p)); return !r.startsWith('..') && !path.isAbsolute(r); };
+  if (set) return { dbPath: set, persistent: set === ':memory:' ? false : !inside(set), note: 'from DB_PATH' };
+  if (env.PORT && home && !inside(home)) {
+    return { dbPath: path.join(home, 'asmin-data', 'asmin.db'), persistent: true, note: 'DB_PATH not set; using the home folder so updates keep the data' };
+  }
+  return { dbPath: undefined, persistent: false, note: 'default data/ folder inside the app' };
+}
+
 export const RECURRENCES = ['none', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
 export const REMINDERS = ['none', 'at_due', '1h', '1d', '2d', '1w'];
 const list = (a) => a.map((x) => `'${x}'`).join(',');
