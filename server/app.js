@@ -22,6 +22,7 @@ import { mountApprovals } from './routes/approvals.js';
 import { mountReports } from './routes/reports.js';
 import { expenseAccess, EXPENSE_ACCESS } from './access.js';
 import { mountPasswordReset } from './routes/passwordReset.js';
+import { mountAccessRequests } from './routes/accessRequests.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -49,6 +50,7 @@ export function createApp({
   // { send({to, subject, text, html}) } for password-reset email; null = not set up (see server/mailer.js).
   mailer = null,
   resetRateLimit = 10, // forgot/reset requests per IP per 15 minutes
+  requestRateLimit = 5, // "Request access" sign-ups per IP per hour
   // Origin used in emailed links (APP_ORIGIN); defaults to the request's own origin.
   appOrigin = process.env.APP_ORIGIN?.replace(/\/+$/, '') || '',
   // Uploaded files live next to the database (e.g. ~/asmin-data/attachments), outside the app folder,
@@ -138,7 +140,7 @@ export function createApp({
       // Sign-in/setup start a new session, so they need no token from an old one
       // (still protected by the JSON-only + same-origin checks above).
       // Sign-in steps and the password-reset routes don't act for a session, so they need no CSRF token.
-      const startsSession = ['/auth/login', '/auth/2fa', '/setup', '/auth/forgot', '/auth/reset', '/auth/reset/check'].includes(req.path);
+      const startsSession = ['/auth/login', '/auth/2fa', '/setup', '/auth/forgot', '/auth/reset', '/auth/reset/check', '/auth/request-access'].includes(req.path);
       if (req.session && !startsSession && req.get('x-csrf-token') !== req.session.csrf) {
         return res.status(403).json({ error: 'Security token missing or expired. Please reload the page.' });
       }
@@ -200,6 +202,7 @@ export function createApp({
   const authCtx = { db, audit, startSession, wrap, requireAuth, requireRole, publicUser, now, maxFailedLogins, lockMs, loginRateLimit, tx };
   mountTwoFactor(app, authCtx);
   mountPasswordReset(app, { db, audit, wrap, now, mailer, appOrigin, resetRateLimit });
+  const accessRequests = mountAccessRequests(app, { db, audit, wrap, now, mailer, appOrigin, requireAuth, requireRole, requestRateLimit });
 
   app.post('/api/auth/login', rateLimiter({ windowMs: MIN, max: loginRateLimit }), wrap((req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
@@ -291,11 +294,17 @@ export function createApp({
       throw new HttpError(409, 'A user with this email already exists.', { field: 'email' });
     }
     const access = expenseAccessInput(req.body?.expense_access);
-    const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at, expense_access) VALUES (?,?,?,?,?,?)')
-      .run(email, name, hashPassword(req.body.password), role, now(), access ?? null);
-    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));
-    audit(req, 'user.created', `user:${u.id}`, { email, role, ...(access ? { expense_access: access } : {}) });
-    res.status(201).json(publicUser(u));
+    const requestId = req.body?.access_request_id;
+    const { u, request } = tx(db, () => {
+      const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at, expense_access) VALUES (?,?,?,?,?,?)')
+        .run(email, name, hashPassword(req.body.password), role, now(), access ?? null);
+      const created = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));
+      // From "Request access": the request must still be pending and the email must match, or nothing is saved.
+      return { u: created, request: requestId == null ? null : accessRequests.approveInTx(req, requestId, email, created.id) };
+    });
+    audit(req, 'user.created', `user:${u.id}`, { email, role, ...(access ? { expense_access: access } : {}), ...(request ? { access_request: request.id } : {}) });
+    const emailed = request ? accessRequests.afterApproved(req, request, u) : false;
+    res.status(201).json({ ...publicUser(u), ...(request ? { approvalEmailed: emailed } : {}) });
   }));
 
   app.patch('/api/users/:id', requireAuth, requireRole('admin'), wrap((req, res) => {

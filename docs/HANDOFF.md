@@ -1,6 +1,6 @@
 # Handoff: Opsly (formerly Asmin) Admin Task Manager
 
-_Last updated: 2026-12-23 · Branch: `claude/admin-task-manager-prd` · Opsly release 4 (forgot password by email, view-only Expenses)_
+_Last updated: 2026-12-23 · Branch: `claude/admin-task-manager-prd` · Opsly release 5 (Request access with admin approval)_
 
 This file is the project memory. Read it first when picking the work up again.
 
@@ -21,6 +21,7 @@ Opsly (renamed from Asmin; the user chose the name) is a secure admin task-manag
 7. (Release 2, user picked all four) **Two-step sign-in**, **file attachments**, **approvals + due-time rules** (built as "time limits"), **audit log export + reports**.
 8. (Release 3) "Add all my office expenses": the user sent their petty cash Excel (6 monthly cash-book tables: office + lunch, Oct–Dec 2026) and chose a **new Expenses section**. They also wanted the **monthly grocery list** and **network bills list** brought in; these went in as monthly tasks via a task-import file (not committed). **The user's file is private office data: never commit it or use it in screenshots.** The user uploads it on the live site themselves.
 9. (Release 4) **Forgot password**: a person resets their own password with a link sent to the email the admin added for them. **View-only Expenses**: the admin can let a person see the expense sheet without editing it.
+10. (Release 5) "Sign up" on the sign-in page: built as **Request access** (the user agreed: open sign-up would let strangers see company data). The person sends name, email and a note; the admin approves (choosing role and Expenses access) or rejects on the People page. Nothing is visible until approved.
 
 ## 3. Stack and layout
 - Node.js 22.13+, Express 4, **built-in `node:sqlite`** (no native modules). WAL journal, `synchronous=FULL`.
@@ -42,6 +43,7 @@ server/routes/approvals.js    approval requests, decide, cancel, inbox
 server/routes/reports.js      reports JSON + CSV/XLSX, audit log export
 server/routes/passwordReset.js  forgot password: one-time emailed link (hash stored, 30 min, single use), reset, check
 server/mailer.js     SMTP mailer from SMTP_* env (nodemailer), reset/changed email texts
+server/routes/accessRequests.js  Request access: public request, admin list/reject/on-off; approveInTx() used by POST /api/users (access_request_id)
 server/access.js     expenseAccess(user): admin edit; users.expense_access or role default (manager edit, member none)
 server/routes/expenses.js     funds, expenses CRUD + history, receipts, cash-book import (preview/commit), export
 server/cashbook.js   petty cash reader: finds side-by-side tables, balance check, category guess, import plan (pure; unit-tested)
@@ -78,7 +80,7 @@ npm run test:e2e
 ```
 
 - `npm start` serves http://127.0.0.1:3000. Environment variables: PORT, HOST, DB_PATH, COOKIE_SECURE=1, TRUST_PROXY=1.
-- `npm run test:unit` runs 53 tests.
+- `npm run test:unit` runs 59 tests.
 - `npm run test:e2e` runs the Playwright suite (~2 min) on 6 device profiles.
 
 - On the first visit (empty database) the app shows a **Setup** screen that creates the first admin. After that there is no public sign-up; admins add people.
@@ -112,11 +114,12 @@ npm run test:e2e
   - Categories are fixed (`EXPENSE_CATEGORIES` in cashbook.js) and guessed from the details on import.
   - Chart colours reuse `--chart-1/2`. The round **+** button is hidden on the Expenses page (it adds tasks).
 - **Forgot password** (schema v5 table `password_resets`): `POST /api/auth/forgot` always answers the same for known, unknown and deactivated emails (the email is sent in the background); token = 32 random bytes, only its SHA-256 is stored, 30 min, single use (claimed with `UPDATE … WHERE used_at IS NULL`), a new request cancels older links, max 3 emails per person per hour plus a per-IP limit (`resetRateLimit`). Reset: password policy, clears lockout, deletes all sessions, emails "password changed", audited. 2FA stays on. The link is `#/reset?token=…` (after `#`, so the token never reaches server logs); origin from `APP_ORIGIN`, else the request host. No SMTP → 503 "ask your admin". The e2e server uses an in-memory mailer readable at `/__test/mail?to=`.
+- **Request access** (schema v6 table `access_requests`; setting `access_requests` on/off, default on): `POST /api/auth/request-access` gives the same answer for new, repeated, existing-account and bot (hidden `website` field) requests; one pending request per email, none for 24 h after a rejection, per-IP limit (`requestRateLimit`, 5/hour), max 100 waiting. Admins get an in-app notice (kind `access_request`, opens People) and an email if SMTP is on. Approve = the normal Add person dialog prefilled (email locked) posting `access_request_id`; user insert + request update are one transaction, so a handled request or a changed email saves nothing. The approval email never contains the password.
 - **Expenses access** (`users.expense_access`, NULL = role default): `need('view')` for list/detail/receipt download/export, `need('edit')` for every change. The UI hides change buttons and opens entries read-only ("Entry details") for view-only people. Set per person on the People page (and when adding someone).
 - **Phones** (screens 900 px wide or less) get the bottom nav + **+** button. Laptops get the sidebar + quick-add bar.
 
 ## 6. QA status
-- Last full run (release 4): **752 passed, 0 failed, 107 skipped on purpose**; unit 53/53. Release 3: 716 passed. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
+- Last full run (release 5): **782 passed, 0 failed, 107 skipped on purpose**; unit 59/59. Release 4: 752 passed. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
 - Device profiles: Desktop 1440, Laptop 1280, iPad gen 7, Pixel 7, iPhone 14, iPhone SE (320 px).
 - **Only Chromium** exists in the build environment. iOS sizes are emulated on Chromium, and real WebKit and Firefox have **not** been run.
 - 10 defects were found and fixed; see the QA report. The most important was the new-task title box grabbing focus after every redraw, which caused early saves.
@@ -131,6 +134,7 @@ npm run test:e2e
 - [ ] Confirm with the user what "no copy paste" meant.
 - [ ] Open a pull request into `main` (the user hasn't decided yet).
 - [x] Release 2: two-step sign-in, file attachments, approvals, time limits, reports, audit log export.
+- [x] Release 5: Request access (sign-in page) with admin approval on People; app icons for installing; generated temp password always valid.
 - [x] Release 4: forgot password by email (needs SMTP_* in hPanel), view-only Expenses access per person.
 - [ ] Turn on SMTP on the live site (the user must create a Gmail app password or a Hostinger mailbox and enter it in hPanel).
 - [x] Release 3: Expenses (petty cash funds, import of the user's cash book, receipts, charts, export).

@@ -23,15 +23,50 @@ export default {
   title: 'People',
   async render(el) {
     const tbody = h('tbody', {});
+    const requests = h('div', {});
     el.append(
       h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'People'), h('div', { class: 'muted small' }, 'Add teammates and control what each person can do.')),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => addUser(load) }, icon('plus'), 'Add person')),
+      requests,
       h('div', { class: 'card table-wrap cards' }, h('table', { class: 'table', 'data-testid': 'users-table' },
         h('thead', {}, h('tr', {}, ['Person', 'Role', 'Expenses', 'Status', ''].map((x) => h('th', { scope: 'col' }, x)))), tbody)),
       h('div', { class: 'card card-pad', style: 'margin-top:16px' }, h('h3', {}, 'Roles'),
         h('ul', { class: 'small', style: 'margin:8px 0 0;padding-left:18px' }, Object.entries(ROLE_HELP).map(([r, t]) => h('li', {}, h('b', {}, r[0].toUpperCase() + r.slice(1)), `: ${t}`))),
         h('p', { class: 'small muted', style: 'margin:10px 0 0' }, ACCESS_HELP, ' Admins can always edit. New managers start with "Can edit", new members with "No access".')));
     tbody.append(h('tr', {}, h('td', { colspan: 5 }, loading())));
+
+    async function loadRequests() {
+      const r = await get('/access-requests');
+      const toggle = h('input', {
+        type: 'checkbox', id: 'req-enabled', checked: r.enabled, 'data-testid': 'requests-enabled',
+        onchange: async (e) => {
+          try { await post('/access-requests/settings', { enabled: e.target.checked }); toast(e.target.checked ? 'People can request access from the sign-in page' : 'Request access is switched off', { type: 'success' }); }
+          catch (err) { toastError(err); }
+          loadRequests();
+        },
+      });
+      const head = h('div', { class: 'req-head' },
+        h('h3', {}, r.pending.length ? `Waiting for approval (${r.pending.length})` : 'Access requests'),
+        h('label', { class: 'switch-row small', for: 'req-enabled' }, toggle, 'Show "Request access" on the sign-in page'));
+      const rows = r.pending.map((q) => h('div', { class: 'req-row', 'data-testid': 'access-request', 'data-request-email': q.email },
+        avatar({ name: q.name }),
+        h('div', { class: 'req-who' }, h('b', {}, q.name), h('div', { class: 'muted small' }, q.email, ' · asked ', new Date(q.created_at).toLocaleDateString()),
+          q.note ? h('div', { class: 'small' }, `"${q.note}"`) : null),
+        h('div', { class: 'req-actions' },
+          h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => addUser(() => { load(); loadRequests(); }, { request: q }) }, icon('check'), 'Approve'),
+          h('button', {
+            class: 'btn btn-sm btn-outline', type: 'button',
+            onclick: async () => {
+              const ok = await confirmDialog({ title: `Reject ${q.name}?`, message: `${q.email} will not get an account. They are not told, and can ask again after a day.`, confirmLabel: 'Reject', danger: true });
+              if (!ok) return;
+              try { await post(`/access-requests/${q.id}/reject`); toast(`Request from ${q.name} rejected`, { type: 'success' }); } catch (err) { toastError(err); }
+              loadRequests();
+            },
+          }, 'Reject'))));
+      requests.replaceChildren(h('section', { class: `card card-pad ${r.pending.length ? 'req-card' : ''}`, style: 'margin-bottom:16px', 'data-testid': 'access-requests' }, head,
+        rows.length ? h('div', { style: 'margin-top:8px' }, rows)
+          : h('p', { class: 'muted small', style: 'margin:8px 0 0' }, r.enabled ? 'No requests waiting. People without an account can press "Request access" on the sign-in page; you approve them here.' : 'Switched off: only you can add people.')));
+    }
 
     async function load() {
       const users = await get('/users');
@@ -90,7 +125,7 @@ export default {
           ]));
       }));
     }
-    await load();
+    await Promise.all([load(), loadRequests()]);
   },
 };
 
@@ -115,9 +150,10 @@ function passwordField(getEmail = () => '') {
   };
 }
 
-function addUser(onDone) {
-  const name = h('input', { class: 'input', name: 'name', autofocus: true, maxlength: 80, autocomplete: 'off' });
-  const email = h('input', { class: 'input', name: 'email', type: 'email', maxlength: 120, autocomplete: 'off' });
+function addUser(onDone, { request = null } = {}) {
+  const name = h('input', { class: 'input', name: 'name', autofocus: true, maxlength: 80, autocomplete: 'off', value: request?.name ?? '' });
+  // From a request the email is fixed: it is the address the person asked with.
+  const email = h('input', { class: 'input', name: 'email', type: 'email', maxlength: 120, autocomplete: 'off', value: request?.email ?? '', readonly: Boolean(request) });
   const role = h('select', { class: 'select', name: 'role' }, ['member', 'manager', 'admin'].map((r) => h('option', { value: r }, r[0].toUpperCase() + r.slice(1))));
   const hint = h('div', { class: 'field-hint' }, ROLE_HELP.member);
   const access = accessSelect('none', { name: 'expense_access', 'data-testid': 'new-expense-access' });
@@ -141,9 +177,9 @@ function addUser(onDone) {
       if (!pw.rules.isValid()) { setFieldError(pw.input, 'The password does not meet the rules below yet. Press "New" for a strong one.'); pw.input.focus(); return; }
       btn.disabled = true;
       try {
-        await post('/users', { name: name.value, email: email.value, role: role.value, password: pw.input.value, ...(role.value === 'admin' ? {} : { expense_access: access.value }) });
+        const res = await post('/users', { name: name.value, email: email.value, role: role.value, password: pw.input.value, ...(role.value === 'admin' ? {} : { expense_access: access.value }), ...(request ? { access_request_id: request.id } : {}) });
         m.close();
-        toast(`${name.value.trim()} added`, { type: 'success' });
+        toast(request ? (res.approvalEmailed ? `${name.value.trim()} approved. They got an email and can sign in.` : `${name.value.trim()} approved. Share the temporary password with them privately.`) : `${name.value.trim()} added`, { type: 'success' });
         onDone();
       } catch (err) {
         btn.disabled = false;
@@ -151,10 +187,11 @@ function addUser(onDone) {
         else toastError(err);
       }
     },
-  }, 'Add person');
+  }, request ? 'Approve and add' : 'Add person');
   const m = modal({
-    title: 'Add a person', label: 'add-user',
+    title: request ? `Approve ${request.name}` : 'Add a person', label: 'add-user',
     body: [
+      request ? h('div', { class: 'banner banner-brand' }, icon('users'), h('span', {}, `Asked to join on ${new Date(request.created_at).toLocaleDateString()}. Choose what they can do.`, request.note ? ` Their note: "${request.note}"` : '')) : null,
       field('Full name', name),
       field('Work email', email),
       field('Role', role, hint),

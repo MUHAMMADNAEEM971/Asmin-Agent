@@ -874,3 +874,19 @@ a.file-name:hover { color: var(--brand); text-decoration: underline; }
   .sheet.sheet-notif { left: auto; right: 16px; top: calc(var(--topbar-h) + 8px); bottom: auto; width: 400px; border-radius: var(--radius); max-height: calc(100dvh - var(--topbar-h) - 24px); }
   .sheet.sheet-notif .grabber { display: none; }
 }
+
+/* Sign-in: "Don't have an account? Request access" */
+.auth-alt { display: flex; flex-direction: column; gap: 8px; align-items: stretch; text-align: center; padding-top: 16px; border-top: 1px solid var(--border); }
+.auth-alt[hidden] { display: none; }
+.hp-field { position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.stack[hidden] { display: none; }
+/* People: waiting access requests */
+.req-card { margin-bottom: 16px; border-color: var(--brand); }
+.req-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--border); }
+.req-row:first-of-type { border-top: 0; }
+.req-who { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.req-actions { display: flex; gap: 8px; }
+.req-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.switch-row { display: flex; align-items: center; gap: 8px; }
+.input[readonly] { background: var(--surface-2); color: var(--text-2); cursor: default; }

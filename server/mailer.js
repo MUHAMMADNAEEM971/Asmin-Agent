@@ -44,6 +44,44 @@ Opsly`;
   return { subject: 'Reset your Opsly password', text, html };
 }
 
+export function requestEmail({ adminName, name, email, note, link }) {
+  const text = `Hi ${adminName},
+
+${name} (${email}) asked for access to Opsly.${note ? `\n\nTheir note: ${note}` : ''}
+
+Open People to approve or reject: ${link}
+
+Opsly`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#171a2c;max-width:520px">
+<p>Hi ${esc(adminName)},</p>
+<p><b>${esc(name)}</b> (${esc(email)}) asked for access to Opsly.</p>
+${note ? `<p style="color:#5b6077">Their note: ${esc(note)}</p>` : ''}
+<p><a href="${esc(link)}" style="display:inline-block;background:#2432dd;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Open People</a></p>
+<p style="color:#5b6077;font-size:13px">Nothing happens until you approve. If you don't know this person, reject the request.</p>
+</div>`;
+  return { subject: `${name} asked for access to Opsly`, text, html };
+}
+
+export function approvedEmail({ name, email, link }) {
+  const text = `Hi ${name},
+
+Your access to Opsly was approved.
+
+Sign in here: ${link}
+Email: ${email}
+
+To choose your own password, press "Forgot password?" on the sign-in page, or use the temporary password your admin gives you.
+
+Opsly`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#171a2c;max-width:520px">
+<p>Hi ${esc(name)},</p>
+<p>Your access to Opsly was approved.</p>
+<p><a href="${esc(link)}" style="display:inline-block;background:#2432dd;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Open Opsly</a></p>
+<p>Sign in with <b>${esc(email)}</b>. To choose your own password, press <b>Forgot password?</b> on the sign-in page, or use the temporary password your admin gives you.</p>
+</div>`;
+  return { subject: 'Your Opsly access was approved', text, html };
+}
+
 export function changedEmail({ name }) {
   const text = `Hi ${name},
 

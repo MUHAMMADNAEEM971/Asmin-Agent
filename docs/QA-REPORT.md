@@ -1,13 +1,14 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 4: forgot password, view-only Expenses)
+**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 5: Request access)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **53 / 53 passed** |
-| End-to-end tests (Playwright), release 4 | **752 passed, 0 failed**, 107 skipped on purpose |
+| Unit tests (`node:test`) | **59 / 59 passed** |
+| End-to-end tests (Playwright), release 5 | **782 passed, 0 failed**, 107 skipped on purpose |
+| End-to-end tests, release 4 | 752 passed, 0 failed |
 | End-to-end tests, release 3 | 716 passed, 0 failed |
 | Database upgrade v3 → v4 | Tasks kept, one backup copy written, second start writes no extra backup (unit test) |
 | End-to-end tests, release 2 | 660 passed, 0 failed, 97 skipped on purpose |
@@ -139,6 +140,12 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Admin exports the audit log as CSV and Excel, filtered by activity; the export is itself recorded.
 - ⛔ Bad period, format, dates or filter → 400; "From" after "To" is caught in the form. ⛔ Members get 403 and see "Managers and admins only"; managers see reports but can't export the audit log; signed out → 401.
 - Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30; blue `#2432dd` + deeper lime `#5f9e14` pass contrast on white, and `#6f78f5` + `#70aa28` on dark). Every bar also has a value label and every chart has a table view.
+
+### Release 5: Request access (`requests.spec.js`, `tests/unit/requests.test.js`)
+- ✅ Sign-in page shows "Don't have an account? Request access". Name, email and an optional note go to the admin, who gets a notification (and an email when SMTP is on).
+- ✅ Admin approves on People: the Add person form opens with name and email filled in (email locked), they choose role and Expenses access; the person gets an "approved" email (never the password) and can sign in.
+- ⛔ Before approval the person cannot sign in. ⛔ A rejected person gets no account, and asking again within a day adds nothing. ⛔ Existing emails, repeated requests and bots get the same answer and create nothing. ⛔ Missing name, bad email, long note refused. ⛔ A handled request cannot be approved again, and its email cannot be swapped (nothing is saved). ⛔ Members, managers and signed-out visitors cannot see or decide requests. ⛔ Per-IP limit and a cap of 100 waiting requests. ⛔ When the admin switches requests off, the button disappears and the API refuses.
+- Also: PNG app icons (Chrome reports the app installable), and the generated temporary password could rarely miss a digit; fixed and tested 3000 times.
 
 ### Release 4: forgot password and view-only Expenses (`access.spec.js`, `tests/unit/access.test.js`)
 - ✅ "Forgot password?" → email → link → new password (rules checklist, typed twice) → back to sign-in with a note and the email filled in → signs in with the new password. The token is removed from the address bar.

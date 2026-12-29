@@ -1,7 +1,7 @@
 // Sign-in and first-run setup screens.
 import { passwordRules } from '../password.js';
 import { h, icon } from '../dom.js';
-import { post } from '../api.js';
+import { get, post } from '../api.js';
 import { setFieldError } from '../ui.js';
 import { renderCodeStep, setupWizard } from '../twofa.js';
 
@@ -52,6 +52,9 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
   const pw = passwordInput('password', 'current-password', 'Password');
   const errorBox = h('div', { class: 'banner banner-accent', role: 'alert', hidden: true });
   const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Sign in');
+  const requestBox = h('div', { class: 'auth-alt', hidden: true, 'data-testid': 'request-box' },
+    h('span', { class: 'muted' }, "Don't have an account?"),
+    h('button', { class: 'btn btn-outline btn-block', type: 'button', 'data-testid': 'request-link', onclick: () => renderRequestAccess(root, { onSuccess, email: email.value }) }, icon('users'), 'Request access'));
   const form = h('form', {
     class: 'auth-card', novalidate: true,
     onsubmit: async (e) => {
@@ -85,11 +88,57 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
   h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Email'), email),
   pw.el,
   btn,
-  h('button', { class: 'btn btn-ghost btn-sm link-btn', type: 'button', 'data-testid': 'forgot-link', onclick: () => renderForgot(root, { onSuccess, email: email.value }) }, 'Forgot password?'));
+  h('button', { class: 'btn btn-ghost btn-sm link-btn', type: 'button', 'data-testid': 'forgot-link', onclick: () => renderForgot(root, { onSuccess, email: email.value }) }, 'Forgot password?'),
+  requestBox);
+  // Shown only while the admin allows requests (People page).
+  get('/auth/request-access/available').then((r) => { requestBox.hidden = !r.enabled; }).catch(() => {});
   root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
   if (message) { errorBox.replaceChildren(icon('alert'), h('span', {}, message)); errorBox.hidden = false; }
   if (notice) { errorBox.className = 'banner banner-brand'; errorBox.setAttribute('role', 'status'); errorBox.replaceChildren(icon('check'), h('span', {}, notice)); errorBox.hidden = false; }
   if (prefill) pw.input.focus(); else email.focus();
+}
+
+/** "Request access": name, email and an optional note go to the admins; nothing opens until they approve. */
+export function renderRequestAccess(root, { onSuccess, email: prefill = '' }) {
+  const name = h('input', { class: 'input', name: 'name', id: 'f-name', autocomplete: 'name', required: true, maxlength: 80 });
+  const email = h('input', { class: 'input', type: 'email', name: 'email', id: 'f-email', autocomplete: 'email', required: true, maxlength: 120, value: prefill });
+  const note = h('textarea', { class: 'textarea', name: 'note', id: 'f-note', rows: 3, maxlength: 300, placeholder: 'e.g. I joined the accounts team this week.' });
+  // Hidden from people (and from screen readers); simple bots fill it in.
+  const trap = h('input', { name: 'website', type: 'text', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true', class: 'hp-field' });
+  const box = h('div', { class: 'banner', role: 'status', hidden: true });
+  const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit', 'data-testid': 'request-send' }, 'Send request');
+  const back = () => renderLogin(root, { onSuccess });
+  const inputs = { name, email, note };
+  const fields = h('div', { class: 'stack' },
+    h('div', { class: 'field' }, h('label', { for: 'f-name' }, 'Your full name'), name),
+    h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Your work email'), email, h('div', { class: 'field-hint' }, 'You will sign in with this email.')),
+    h('div', { class: 'field' }, h('label', { for: 'f-note' }, 'Note for the admin (optional)'), note),
+    trap, btn);
+  const form = h('form', {
+    class: 'auth-card', novalidate: true, 'data-testid': 'request-form',
+    onsubmit: async (e) => {
+      e.preventDefault();
+      Object.values(inputs).forEach((i) => setFieldError(i, null));
+      box.hidden = true;
+      if (!name.value.trim()) { setFieldError(name, 'Enter your full name.'); name.focus(); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { setFieldError(email, 'Enter a valid email address, e.g. sara@company.com'); email.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const res = await post('/auth/request-access', { name: name.value, email: email.value.trim(), note: note.value, website: trap.value });
+        box.className = 'banner banner-brand'; box.replaceChildren(icon('check'), h('span', {}, res.message)); box.hidden = false;
+        fields.hidden = true;
+      } catch (err) {
+        btn.disabled = false; btn.textContent = 'Send request';
+        if (inputs[err.data?.field]) { setFieldError(inputs[err.data.field], err.message); inputs[err.data.field].focus(); return; }
+        box.className = 'banner banner-accent'; box.replaceChildren(icon('alert'), h('span', {}, err.message)); box.hidden = false;
+      }
+    },
+  },
+  h('div', {}, h('h1', {}, 'Request access'), h('p', { class: 'sub' }, 'Tell the admin who you are. You can sign in once they approve your request.')),
+  box, fields,
+  h('button', { class: 'btn btn-ghost btn-sm link-btn', type: 'button', onclick: back }, icon('arrowLeft'), 'Back to sign in'));
+  root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
+  name.focus();
 }
 
 /** "Forgot password": asks for the sign-in email and sends a one-time link to it. */

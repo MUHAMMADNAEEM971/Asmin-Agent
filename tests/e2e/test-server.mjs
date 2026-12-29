@@ -12,7 +12,7 @@ const log = fs.createWriteStream(path.join(dir, 'writes.log'));
 // Emails are kept in memory instead of being sent; tests read them from /__test/mail?to=…
 const sent = [];
 const mailer = { from: 'Opsly <test@opsly.test>', send: async (m) => { sent.push({ ...m, at: Date.now() }); } };
-const { app } = createApp({ dbPath: path.join(dir, 'e2e.db'), loginRateLimit: 100000, resetRateLimit: 100000, mailer });
+const { app } = createApp({ dbPath: path.join(dir, 'e2e.db'), loginRateLimit: 100000, resetRateLimit: 100000, requestRateLimit: 100000, mailer });
 const outer = express();
 outer.disable('x-powered-by');
 outer.use((req, res, next) => {

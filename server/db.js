@@ -282,6 +282,20 @@ export function openDb(dbPath) {
       ip          TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id, created_at);
+    -- "Request access" from the sign-in page. Rows are kept after a decision (approved/rejected).
+    CREATE TABLE IF NOT EXISTS access_requests (
+      id          INTEGER PRIMARY KEY,
+      name        TEXT NOT NULL,
+      email       TEXT NOT NULL,
+      note        TEXT NOT NULL DEFAULT '',
+      status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+      created_at  INTEGER NOT NULL,
+      decided_at  INTEGER,
+      decided_by  INTEGER REFERENCES users(id),
+      user_id     INTEGER REFERENCES users(id),
+      ip          TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_access_requests ON access_requests(status, email);
     CREATE TRIGGER IF NOT EXISTS expense_history_no_update BEFORE UPDATE ON expense_history
       BEGIN SELECT RAISE(ABORT, 'expense history is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS expense_history_no_delete BEFORE DELETE ON expense_history
@@ -304,7 +318,8 @@ export function openDb(dbPath) {
 // and widens the repeat options. SQLite cannot change a CHECK constraint in place,
 // so the tasks table is rebuilt inside one transaction, after a full backup copy.
 // Version 4 adds the expenses tables (created above with CREATE TABLE IF NOT EXISTS).
-export const SCHEMA_VERSION = 5;
+// Version 6 adds access_requests ("Request access" on the sign-in page).
+export const SCHEMA_VERSION = 6;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;

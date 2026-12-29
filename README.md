@@ -64,6 +64,7 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 
 **Accounts**
 - **Forgot password?** on the sign-in page sends a one-time link to the person's email (set up SMTP in the hosting settings; see the deploy guide). The link works once, expires in 30 minutes and signs the person out everywhere.
+- **Request access** on the sign-in page: people without an account ask to join; the admin approves (choosing role and Expenses access) or rejects on the People page. It can be switched off there.
 - The admin chooses who can see Expenses on the People page: *No access*, *Can view* (read-only) or *Can edit*.
 
 **Expenses (petty cash)**

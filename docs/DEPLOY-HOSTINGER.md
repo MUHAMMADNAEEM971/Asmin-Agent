@@ -112,3 +112,8 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - On the first start the database is upgraded to version 5. It only adds a table (`password_resets`) and a column (`users.expense_access`); a copy `asmin.db.before-v5-<time>.bak` is saved next to it first.
 - To turn on "Forgot password?" by email, add the `SMTP_*` and `APP_ORIGIN` variables above and redeploy.
 - **People** page: the new **Expenses** column sets each person's access: *No access*, *Can view* (sees the sheet, charts, receipts and downloads, cannot change anything) or *Can edit*. Admins always edit. Existing managers keep *Can edit*; existing members have *No access* until you change it.
+
+## Updating to release 5 (Request access)
+
+- On the first start the database is upgraded to version 6 (adds the `access_requests` table; a `.before-v6-` backup is saved first).
+- The sign-in page now shows **Request access**. Requests appear at the top of **People**, and you get a notification (plus an email when the `SMTP_*` settings are on). Approve to create the account, or Reject. To hide the button, untick *Show "Request access" on the sign-in page* on the People page.
