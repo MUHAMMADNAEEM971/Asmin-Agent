@@ -184,3 +184,15 @@ test('chooseDbPath: on a host the data stays outside the app folder, even withou
   // A home folder inside the app folder is never used as the safe place.
   assert.equal(chooseDbPath({ env: { PORT: '3000' }, appRoot, home: appRoot }).dbPath, undefined);
 });
+
+test('generatePassword: every generated password passes the policy (it once dropped its only digit)', async () => {
+  const { generatePassword, passwordChecks } = await import('../../public/js/password.js');
+  const { passwordProblem } = await import('../../server/security.js');
+  for (let i = 0; i < 3000; i += 1) {
+    const pw = generatePassword();
+    assert.match(pw, /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/);
+    assert.ok(/[0-9]/.test(pw) && /[A-Z]/.test(pw) && /[a-z]/.test(pw), pw);
+    assert.ok(passwordChecks(pw, 'viewer.c736cc48@asmin.test').every((c) => c.ok), pw);
+    assert.equal(passwordProblem(pw, 'viewer.c736cc48@asmin.test'), null, pw);
+  }
+});

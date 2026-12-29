@@ -73,3 +73,29 @@ test.describe('New releases reach browsers without a hard refresh', () => {
     expect((await page.request.get('/api/auth/me')).headers()['cache-control']).toBe('no-store');
   });
 });
+
+test.describe('Install as an app (phone, tablet, laptop)', () => {
+  test('the manifest has PNG icons that load, a maskable icon and an iPhone home-screen icon', async ({ page }) => {
+    await page.goto('/');
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    const manifest = await (await page.request.get(href)).json();
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.short_name).toBe('Opsly');
+    const sizes = manifest.icons.filter((i) => i.type === 'image/png').map((i) => `${i.sizes}:${i.purpose}`);
+    expect(sizes).toEqual(expect.arrayContaining(['192x192:any', '512x512:any', '512x512:maskable']));
+    for (const icon of manifest.icons) {
+      const res = await page.request.get(icon.src);
+      expect(res.status(), icon.src).toBe(200);
+      expect(res.headers()['content-type']).toContain(icon.type);
+    }
+    const apple = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+    const res = await page.request.get(apple);
+    expect(res.headers()['content-type']).toBe('image/png'); // iPhones ignore SVG home-screen icons
+    expect((await res.body()).subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  test('NEGATIVE: a missing icon is a 404, not the app page', async ({ page }) => {
+    const res = await page.request.get('/icons/does-not-exist.png');
+    expect(res.status()).toBe(404);
+  });
+});

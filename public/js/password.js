@@ -20,7 +20,9 @@ export function passwordChecks(pw, email = '') {
 export function generatePassword() {
   const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnpqrstuvwxyz', '23456789'];
   const all = sets.join('');
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  // Exactly 15 characters are used below, so build exactly 15: with 16, the one guaranteed digit
+  // (or capital, or small letter) could be shuffled into the unused 16th place and lost.
+  const bytes = crypto.getRandomValues(new Uint8Array(15));
   const chars = [...bytes].map((b) => all[b % all.length]);
   sets.forEach((set, i) => { chars[i] = set[bytes[i] % set.length]; }); // at least one of each
   for (let i = chars.length - 1; i > 0; i -= 1) { const j = bytes[i] % (i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }

@@ -125,6 +125,8 @@ test('keyboard shortcuts: N = quick add, ? = help (laptop)', async ({ page }) =>
 
 for (const [name, path] of [['home', '/home'], ['tasks list', '/tasks'], ['board', '/board'], ['calendar', '/calendar'], ['expenses', '/expenses'], ['reports', '/reports']]) {
   test(`accessibility (axe): no serious issues on ${name}`, async ({ page }) => {
+    // Scanning a long list twice (light + dark) on a busy test machine can pass 45 s; the scan itself is unchanged.
+    test.slow();
     await gotoView(page, path);
     for (const theme of ['light', 'dark']) {
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
