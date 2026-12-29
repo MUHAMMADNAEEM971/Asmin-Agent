@@ -47,7 +47,8 @@ function strength(pw) {
   return s;
 }
 
-export function renderLogin(root, { onSuccess, message, notice, email: prefill = '' }) {
+// noAccounts: opened from the setup screen, so this database has no accounts at all yet.
+export function renderLogin(root, { onSuccess, message, notice, email: prefill = '', noAccounts = false }) {
   const email = h('input', { class: 'input', type: 'email', name: 'email', id: 'f-email', autocomplete: 'username', required: true, autofocus: true, value: prefill });
   const pw = passwordInput('password', 'current-password', 'Password');
   const errorBox = h('div', { class: 'banner banner-accent', role: 'alert', hidden: true });
@@ -75,7 +76,11 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
         }
         onSuccess(res);
       } catch (err) {
-        errorBox.replaceChildren(icon('alert'), h('span', {}, err.message));
+        const text = noAccounts && err.status === 401
+          ? 'No account with this email is saved in this Opsly. Your earlier data is stored in a different place. Do not create a new account yet; ask whoever set up your hosting to check where the data went.'
+          : err.message;
+        errorBox.className = 'banner banner-accent'; errorBox.setAttribute('role', 'alert');
+        errorBox.replaceChildren(icon('alert'), h('span', {}, text));
         errorBox.hidden = false;
         pw.input.value = '';
         pw.input.focus();
@@ -89,11 +94,18 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
   pw.el,
   btn,
   h('button', { class: 'btn btn-ghost btn-sm link-btn', type: 'button', 'data-testid': 'forgot-link', onclick: () => renderForgot(root, { onSuccess, email: email.value }) }, 'Forgot password?'),
-  requestBox);
-  // Shown only while the admin allows requests (People page).
-  get('/auth/request-access/available').then((r) => { requestBox.hidden = !r.enabled; }).catch(() => {});
+  noAccounts ? h('div', { class: 'auth-alt', 'data-testid': 'back-to-setup' },
+    h('span', { class: 'muted' }, 'First time using Opsly here?'),
+    h('button', { class: 'btn btn-outline btn-block', type: 'button', onclick: () => renderSetup(root, { onSuccess }) }, 'Create the first admin account')) : requestBox);
+  // Shown only while the admin allows requests (People page), and never before anyone exists.
+  if (!noAccounts) get('/auth/request-access/available').then((r) => { requestBox.hidden = !r.enabled; }).catch(() => {});
   root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
   if (message) { errorBox.replaceChildren(icon('alert'), h('span', {}, message)); errorBox.hidden = false; }
+  if (noAccounts && !message && !notice) {
+    errorBox.className = 'banner banner-brand'; errorBox.setAttribute('role', 'status');
+    errorBox.replaceChildren(icon('info'), h('span', {}, 'This Opsly has no accounts saved yet. If you made one before, sign in to check. If it does not work, your data is stored somewhere else: do not create a new account until it is found.'));
+    errorBox.hidden = false;
+  }
   if (notice) { errorBox.className = 'banner banner-brand'; errorBox.setAttribute('role', 'status'); errorBox.replaceChildren(icon('check'), h('span', {}, notice)); errorBox.hidden = false; }
   if (prefill) pw.input.focus(); else email.focus();
 }
@@ -264,7 +276,10 @@ export function renderSetup(root, { onSuccess }) {
   h('div', { class: 'field' }, h('label', { for: 'f-name' }, 'Your name'), name),
   h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Work email'), email),
   pw.el,
-  btn);
+  btn,
+  h('div', { class: 'auth-alt', 'data-testid': 'setup-signin' },
+    h('span', { class: 'muted' }, 'Already have an account?'),
+    h('button', { class: 'btn btn-outline btn-block', type: 'button', 'data-testid': 'setup-signin-link', onclick: () => renderLogin(root, { onSuccess, noAccounts: true, email: email.value }) }, 'Sign in')));
   root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
   name.focus();
 }

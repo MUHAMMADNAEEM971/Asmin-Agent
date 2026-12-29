@@ -6,8 +6,8 @@
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **59 / 59 passed** |
-| End-to-end tests (Playwright), release 5 | **782 passed, 0 failed**, 107 skipped on purpose |
+| Unit tests (`node:test`) | **60 / 60 passed** |
+| End-to-end tests (Playwright), release 5 | **794 passed, 0 failed**, 107 skipped on purpose |
 | End-to-end tests, release 4 | 752 passed, 0 failed |
 | End-to-end tests, release 3 | 716 passed, 0 failed |
 | Database upgrade v3 → v4 | Tasks kept, one backup copy written, second start writes no extra backup (unit test) |
@@ -145,6 +145,7 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Sign-in page shows "Don't have an account? Request access". Name, email and an optional note go to the admin, who gets a notification (and an email when SMTP is on).
 - ✅ Admin approves on People: the Add person form opens with name and email filled in (email locked), they choose role and Expenses access; the person gets an "approved" email (never the password) and can sign in.
 - ⛔ Before approval the person cannot sign in. ⛔ A rejected person gets no account, and asking again within a day adds nothing. ⛔ Existing emails, repeated requests and bots get the same answer and create nothing. ⛔ Missing name, bad email, long note refused. ⛔ A handled request cannot be approved again, and its email cannot be swapped (nothing is saved). ⛔ Members, managers and signed-out visitors cannot see or decide requests. ⛔ Per-IP limit and a cap of 100 waiting requests. ⛔ When the admin switches requests off, the button disappears and the API refuses.
+- ✅ The setup screen has "Already have an account? Sign in". ⛔ If no such account is saved, the sign-in page warns not to create a new account (the data is stored elsewhere) and offers to go back to setup. ⛔ Request access is refused until an admin exists.
 - Also: PNG app icons (Chrome reports the app installable), and the generated temporary password could rarely miss a digit; fixed and tested 3000 times.
 
 ### Release 4: forgot password and view-only Expenses (`access.spec.js`, `tests/unit/access.test.js`)

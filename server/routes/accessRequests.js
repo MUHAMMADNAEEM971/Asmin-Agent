@@ -23,6 +23,7 @@ export function mountAccessRequests(app, { db, audit, wrap, now, mailer, appOrig
 
   app.post('/api/auth/request-access', limiter, wrap((req, res) => {
     if (!enabled()) throw new HttpError(403, 'Requests are switched off. Ask your admin to add you.');
+    if (!admins().length) throw new HttpError(503, 'Opsly is not set up yet, so there is no admin to approve requests.');
     const b = req.body ?? {};
     const name = typeof b.name === 'string' ? b.name.trim().replace(/\s+/g, ' ') : '';
     const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';

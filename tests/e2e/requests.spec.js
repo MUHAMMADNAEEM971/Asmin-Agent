@@ -1,6 +1,6 @@
 // Scenario group: "Request access" on the sign-in page, approved or rejected on the People page.
 import { test, expect } from '@playwright/test';
-import { AUTH, ANON, apiFor, uid } from './helpers.js';
+import { ADMIN, AUTH, ANON, apiFor, uid } from './helpers.js';
 
 const mailTo = async (page, email) => (await page.request.get(`/__test/mail?to=${encodeURIComponent(email)}`)).json();
 
@@ -109,5 +109,37 @@ test.describe('Request access', () => {
       expect((await api.post('/access-requests/settings', { enabled: false })).status).toBe(403);
       await ctx.close();
     }
+  });
+});
+
+test.describe('Setup screen: "Already have an account? Sign in"', () => {
+  test.use(ANON);
+  // The shared test database already has accounts, so the empty state is simulated for the browser only.
+  const asIfEmpty = (page) => page.route('**/api/setup/status', (r) => r.fulfill({ json: { needsSetup: true } }));
+
+  test('the setup screen offers Sign in, and an existing account can sign in from there', async ({ page }) => {
+    await asIfEmpty(page);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Set up Opsly' })).toBeVisible();
+    await page.getByTestId('setup-signin-link').click();
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+    await expect(page.locator('.auth-card .banner')).toContainText('no accounts saved yet');
+    await expect(page.getByTestId('request-box')).toHaveCount(0); // nobody to approve yet
+    await page.getByLabel('Email').fill(ADMIN.email);
+    await page.getByLabel('Password', { exact: true }).fill(ADMIN.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.locator('[data-view="home"]')).toBeVisible();
+  });
+
+  test('NEGATIVE: an unknown account gets a clear warning not to create a new one, and can go back to setup', async ({ page }) => {
+    await asIfEmpty(page);
+    await page.goto('/');
+    await page.getByLabel('Work email').fill(`lost.${uid()}@asmin.test`);
+    await page.getByTestId('setup-signin-link').click();
+    await page.getByLabel('Password', { exact: true }).fill('Wrong9password1');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.locator('.auth-card .banner')).toContainText('Do not create a new account yet');
+    await page.getByRole('button', { name: 'Create the first admin account' }).click();
+    await expect(page.getByRole('heading', { name: 'Set up Opsly' })).toBeVisible();
   });
 });

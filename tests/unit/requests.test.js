@@ -137,6 +137,15 @@ test('NEGATIVE: only admins see and decide requests; switched off means no reque
   } finally { s.close(); }
 });
 
+test('NEGATIVE: before setup there is no admin, so requests are refused', async () => {
+  const s = server();
+  try {
+    const r = await s.client().post('/api/auth/request-access', { name: 'Early', email: 'early@x.io' });
+    assert.equal(r.status, 503);
+    assert.equal(s.db.prepare('SELECT COUNT(*) AS n FROM access_requests').get().n, 0);
+  } finally { s.close(); }
+});
+
 test('NEGATIVE: per-IP limit, waiting-list cap, and no email when mail is not set up', async () => {
   const s = server({ requestRateLimit: 2, noMail: true });
   try {
