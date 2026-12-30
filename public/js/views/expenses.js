@@ -259,10 +259,14 @@ export default {
       const methodIn = h('select', { class: 'select', name: 'method' }, Object.entries(METHOD_LABEL).map(([v, l]) => h('option', { value: v }, l)));
       methodIn.value = current.method ?? '';
       const noteIn = h('textarea', { class: 'textarea', name: 'note', rows: 2, maxlength: 1000 }, current.note ?? '');
+      // Receipts sit right under Details, where people look, not below the note at the bottom.
+      const pending = isNew && canEdit ? pendingReceipts() : null;
+      const receiptsEl = pending ? pending.el : !isNew ? receiptsBox(current, detail) : null;
       const form = h('form', { class: 'form-grid xp-form', novalidate: true },
         h('div', { class: 'field full' }, h('span', { class: 'label' }, 'Type'), h('div', { class: 'segmented', role: 'group', 'aria-label': 'Type' }, kindBtns)),
         field('Amount (Rs)', amountIn), field('Date', dateIn),
         h('div', { class: 'full' }, field('Details', detailsIn)),
+        receiptsEl ? h('div', { class: 'full xp-receipts-field' }, receiptsEl) : null,
         field('Fund', fundIn), catWrap, h('div', { class: 'full' }, newFundWrap),
         field('Quantity', qtyIn), field('Vendor / paid to', vendorIn),
         field('Paid via', methodIn), h('div', { class: 'full' }, field('Note', noteIn)));
@@ -274,10 +278,8 @@ export default {
       }
 
       const extras = h('div', {});
-      const pending = isNew && canEdit ? pendingReceipts() : null;
-      if (pending) extras.append(pending.el);
       if (!isNew) {
-        extras.append(receiptsBox(current, detail), historyBox(detail.history));
+        extras.append(historyBox(detail.history));
         if (current.source && current.source !== 'manual') extras.prepend(h('p', { class: 'muted small' }, `Imported from ${current.source}`));
       }
       const saveBtn = h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'xp-save', onclick: () => save() }, icon('check'), isNew ? 'Add' : 'Save');

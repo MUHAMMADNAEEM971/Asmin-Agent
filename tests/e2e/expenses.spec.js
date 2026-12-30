@@ -162,6 +162,13 @@ test.describe('Expenses', () => {
     await page.getByTestId('xp-add').click();
     const ed = editor(page);
     await expect(ed.getByTestId('xp-pending-receipts')).toContainText('Optional: add a photo');
+    // The receipt picker sits inside the form, right after Details (not hidden below the note).
+    expect(await ed.evaluate((root) => {
+      const det = root.querySelector('textarea, input[name="details"]') && [...root.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith('Details'));
+      const rec = root.querySelector('[data-testid="xp-pending-receipts"]');
+      return Boolean(det && rec && rec.closest('form') && (det.compareDocumentPosition(rec) & Node.DOCUMENT_POSITION_FOLLOWING));
+    })).toBe(true);
+    await expect(ed.getByTestId('xp-receipt-add')).toBeVisible();
     await ed.getByLabel('Amount (Rs)').fill('850');
     await ed.getByLabel('Details').fill(details);
     // A 2400 × 1600 "camera photo" made in the browser.

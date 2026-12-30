@@ -959,3 +959,5 @@ a.file-name:hover { color: var(--brand); text-decoration: underline; }
   .task-row.compact { grid-template-columns: auto minmax(0, 1fr) auto; }
   .task-row.compact .t-side { grid-column: 3; }
 }
+.xp-form .xp-receipts-field .xp-section { margin: 0; padding: 12px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.xp-form .xp-receipts-field .file-list > li.file-empty { background: var(--surface); }
