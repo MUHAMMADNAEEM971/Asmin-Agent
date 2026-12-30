@@ -54,10 +54,12 @@ export function metaBits(task) {
   ];
 }
 
-export function taskRow(task, { onOpen, select }) {
+// compact: Home rows. Priority moves into the second line and the person is shown only when
+// asked (on "Created by me"), so a row stays two lines on a phone.
+export function taskRow(task, { onOpen, select, compact = false, showAssignee = true }) {
   const done = task.status === 'done';
   const row = h('div', {
-    class: `task-row${done ? ' done' : ''}${select ? ' selectable' : ''}${select?.checked ? ' selected' : ''}`, role: 'listitem', tabindex: '0', 'data-task-id': task.id, 'data-testid': 'task-row',
+    class: `task-row${done ? ' done' : ''}${compact ? ' compact' : ''}${select ? ' selectable' : ''}${select?.checked ? ' selected' : ''}`, role: 'listitem', tabindex: '0', 'data-task-id': task.id, 'data-testid': 'task-row',
     'aria-label': `${task.title}, ${STATUS_LABEL[task.status]}`,
     onclick: () => onOpen(task),
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === row) onOpen(task); },
@@ -72,10 +74,10 @@ export function taskRow(task, { onOpen, select }) {
   }, icon('check')),
   h('div', { class: 't-main' },
     h('div', { class: 't-title' }, task.title),
-    h('div', { class: 't-meta' }, metaBits(task))),
+    h('div', { class: 't-meta' }, compact && task.priority !== 'medium' ? prioBadge(task.priority) : null, metaBits(task))),
   h('div', { class: 't-side' },
-    prioBadge(task.priority),
-    avatar(state.usersById[task.assignee_id]),
+    compact ? null : prioBadge(task.priority),
+    showAssignee ? avatar(state.usersById[task.assignee_id]) : null,
     h('button', {
       class: 'btn btn-ghost btn-icon btn-sm', type: 'button', 'aria-label': `More actions for "${task.title}"`,
       onclick: (e) => { e.stopPropagation(); taskMenu(e.currentTarget, task, onOpen); },

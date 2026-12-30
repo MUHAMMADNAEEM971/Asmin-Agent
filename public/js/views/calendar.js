@@ -45,7 +45,7 @@ export default {
 
     el.append(
       h('div', { class: 'page-head' },
-        h('div', {}, h('h1', {}, 'Calendar'), h('div', { class: 'muted small' }, 'Drag a task to another day to reschedule it. Double-click a day to add a task.')),
+        h('div', {}, h('h1', {}, 'Calendar')),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.newTask({ due_date: selected }) }, icon('plus'), 'New task')),
       h('div', { class: 'cal-head' },
         h('div', { class: 'cal-nav' },

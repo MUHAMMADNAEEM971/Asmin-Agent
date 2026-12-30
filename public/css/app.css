@@ -434,7 +434,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .cal-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
 .cal-main { min-width: 0; }
 .cal-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.cal-count { font-size: .7rem; font-weight: 700; color: var(--text-3); }
+.cal-count { font-size: .7rem; font-weight: 700; color: var(--text-2); }
 .cal-day.weekend:not(.other) { background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
 .cal-day.heat-1 { background: color-mix(in srgb, var(--brand-soft) 45%, var(--surface)); }
 .cal-day.heat-2 { background: var(--brand-soft); }
@@ -892,3 +892,70 @@ a.file-name:hover { color: var(--brand); text-decoration: underline; }
 .input[readonly] { background: var(--surface-2); color: var(--text-2); cursor: default; }
 .xp-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
 .xp-pick-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: .9rem; cursor: pointer; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--brand); }
+/* "A new version is ready" bar */
+.update-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 90; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg, 0 10px 30px rgba(0,0,0,.15)); max-width: calc(100vw - 24px); font-size: .9rem; }
+.update-bar svg { color: var(--brand); flex: none; }
+@media (max-width: 900px) { .update-bar { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.kv dt { color: var(--text-2); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- Home ("My work") ---------- */
+.home-head { margin-bottom: 14px; }
+.home-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.home-stat { display: flex; align-items: baseline; gap: 8px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); text-decoration: none; min-height: 48px; }
+.home-stat:hover { border-color: var(--brand); }
+.home-stat .num { font-size: 1.5rem; font-weight: 700; line-height: 1; }
+.home-stat .lbl { color: var(--text-2); font-size: .88rem; font-weight: 600; }
+.home-stat.attention { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent-line) 45%, transparent); }
+.home-stat.attention .num { color: var(--accent-text); }
+.home-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.home-main .section-title { gap: 12px; flex-wrap: wrap; }
+.home-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.tab-count { font-size: .75rem; background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 1px 7px; }
+.home-tabs button[aria-pressed="true"] .tab-count { background: var(--brand-soft); color: var(--brand); }
+.home-sections { display: grid; gap: 12px; }
+.home-section > summary { display: flex; align-items: center; gap: 8px; padding: 12px 16px; cursor: pointer; font-weight: 700; list-style: none; border-radius: var(--radius); }
+.home-section > summary::-webkit-details-marker { display: none; }
+.home-section > summary::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); transform: rotate(45deg); transition: transform .15s; }
+.home-section[open] > summary::after { transform: rotate(225deg); }
+.home-section > summary svg { color: var(--text-3); }
+.home-section.sec-overdue > summary svg, .home-section.sec-overdue .sec-count { color: var(--accent-text); }
+.home-section.sec-overdue { border-color: color-mix(in srgb, var(--accent-line) 45%, transparent); }
+.sec-count { font-size: .8rem; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; font-weight: 600; }
+.home-section.sec-overdue .sec-count { background: var(--accent-soft); }
+.home-section .task-list { border-top: 1px solid var(--border); }
+.home-section .task-row:first-child { border-radius: 0; }
+.home-more { margin: 4px 8px 8px; }
+.home-side { display: grid; gap: 16px; }
+.home-side .section-title h2, .home-main .section-title h2 { font-size: 1rem; }
+.setup-list { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; gap: 8px; }
+.setup-list li { display: flex; align-items: center; gap: 10px; }
+.setup-list .tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--text-3); display: grid; place-items: center; flex: none; }
+.setup-list .tick svg { width: 12px; height: 12px; opacity: 0; stroke-width: 3; }
+.setup-list li.done .tick { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.setup-list li.done .tick svg { opacity: 1; }
+.setup-list li.done span:last-child { color: var(--text-3); text-decoration: line-through; }
+.link-like { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.link-like:hover { text-decoration: underline; }
+.team-row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.team-row:first-of-type { border-top: 0; }
+.team-row:hover span { color: var(--brand); }
+.team-row.attention b { color: var(--accent-text); }
+@media (max-width: 1100px) {
+  .home-grid { grid-template-columns: 1fr; }
+  .home-side { display: contents; }
+  .home-side > * { order: 1; }
+  .home-side > .approvals-inbox { order: -1; }
+}
+@media (max-width: 900px) {
+  .hide-mobile { display: none !important; }
+  .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .home-stat { padding: 10px 12px; }
+  .home-tabs { width: 100%; }
+  .home-tabs button { flex: 1; justify-content: center; }
+  .task-row.compact { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .task-row.compact .t-side { grid-column: 3; }
+}

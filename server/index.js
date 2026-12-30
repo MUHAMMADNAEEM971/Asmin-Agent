@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { chooseDbPath } from './db.js';
 import { mailerFromEnv } from './mailer.js';
+import { recordBoot } from './routes/system.js';
 
 const appRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -24,7 +25,10 @@ const { app, db } = createApp({
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
   secureCookies: process.env.COOKIE_SECURE === '1',
   storageAtRisk: !persistent && Boolean(process.env.PORT),
+  storageInfo: { persistent },
 });
+const starts = recordBoot(db);
+console.log(`Opsly data: start number ${starts} for this database${starts === 1 ? ' (new or replaced database)' : ''}`);
 
 const onListen = () => console.log(`Opsly running on ${typeof port === 'number' ? `http://${host}:${port}` : port}`);
 const server = typeof port === 'number' ? app.listen(port, host, onListen) : app.listen(port, onListen);

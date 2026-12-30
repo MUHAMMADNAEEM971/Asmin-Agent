@@ -18,6 +18,8 @@ import settings from './views/settings.js';
 import importView from './views/import.js';
 import reports from './views/reports.js';
 import expenses from './views/expenses.js';
+import { watchForUpdates, reloadIfReady } from './appUpdates.js';
+import './install.js';
 
 const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView, '/reports': reports, '/expenses': expenses };
 const ADMIN_ONLY = new Set(NAV.filter((n) => n.admin).map((n) => n.path));
@@ -110,7 +112,9 @@ async function route() {
   lastHash = location.hash;
 }
 
+let updatesWatched = false;
 async function startApp({ user, csrf }) {
+  if (!updatesWatched) { updatesWatched = true; watchForUpdates({ busy: editorIsDirty }).catch(() => {}); }
   setCsrf(csrf);
   state.me = user;
   if (user.mustSetup2fa) { showForced2fa(user); return; }
@@ -170,6 +174,7 @@ on('sign-out', async () => {
 });
 
 window.addEventListener('hashchange', () => {
+  if (reloadIfReady()) return;
   const m = location.hash.match(/^#\/reset\?(?:.*&)?token=([A-Za-z0-9_-]{20,100})/);
   if (m) { shell?.destroy(); shell = null; currentPath = null; showReset(m[1]); return; }
   route().catch(toastError);

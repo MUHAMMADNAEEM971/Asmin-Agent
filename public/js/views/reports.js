@@ -38,7 +38,7 @@ export default {
     };
     el.append(
       h('div', { class: 'page-head' },
-        h('div', {}, h('h1', {}, 'Reports'), h('div', { class: 'muted small' }, 'How work is flowing: what gets done, what is late, and how long tasks take.')),
+        h('div', {}, h('h1', {}, 'Reports'), h('div', { class: 'muted small' }, 'Done, late and time to finish.')),
         h('div', { class: 'row-gap' }, period,
           h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'report-csv', onclick: () => dl('csv') }, icon('download'), 'CSV'),
           h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'report-xlsx', onclick: () => dl('xlsx') }, icon('download'), 'Excel'))),

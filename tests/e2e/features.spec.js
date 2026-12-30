@@ -51,12 +51,12 @@ test.describe('Calendar', () => {
 });
 
 test.describe('Board', () => {
-  test('explainer is shown, and grouping by priority moves a card by changing priority', async ({ page }) => {
+  test('no explainer box; grouping by priority moves a card by changing priority', async ({ page }) => {
     const api = await apiFor(page);
     const t = `Group ${uid()}`;
     const task = await createTaskApi(api, { title: t, priority: 'low', due_date: '2000-01-02' });
     await gotoView(page, '/board');
-    await expect(page.getByTestId('board-explainer')).toContainText('What is the Board?');
+    await expect(page.getByTestId('board-explainer')).toHaveCount(0);
     await page.getByTestId('board-group').selectOption('priority');
     const card = page.locator(`[data-testid="board-card"][data-task-id="${task.id}"]`);
     await expect(page.locator('section[data-value="low"]').locator(`[data-task-id="${task.id}"]`)).toBeVisible();

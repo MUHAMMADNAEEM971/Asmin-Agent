@@ -6,6 +6,7 @@ import { setupWizard, backupCodesView } from '../twofa.js';
 import { toast, toastError, setFieldError, field, modal } from '../ui.js';
 import { passwordRules } from '../password.js';
 import { applyTheme, currentThemePref, showShortcuts, signOut } from '../shell.js';
+import { isStandalone, isIOS, canPrompt, promptInstall, onInstallChange } from '../install.js';
 
 export default {
   title: 'Settings',
@@ -44,6 +45,7 @@ export default {
           h('div', { style: 'flex:1;min-width:160px' }, h('h2', {}, me.name), h('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, me.email), h('span', { class: 'chip chip-brand' }, me.role)),
           h('button', { class: 'btn btn-outline', type: 'button', onclick: signOut }, icon('logout'), 'Sign out')),
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Appearance'), themeSeg),
+        installSection(),
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Change password'),
           h('div', { class: 'form-grid' },
             field('Current password', cur),
@@ -57,6 +59,7 @@ export default {
             h('a', { class: 'btn btn-outline btn-sm', href: '/api/export/tasks.json', download: '' }, icon('download'), 'Full backup (incl. trash)')),
           h('a', { class: 'btn btn-ghost btn-sm', href: '#/import' }, icon('upload'), 'Import tasks…')),
         listsSection(),
+        isAdmin() ? storageSection() : null,
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Keyboard shortcuts'),
           h('div', {}, h('button', { class: 'btn btn-outline', type: 'button', onclick: showShortcuts }, icon('keyboard'), 'Show shortcuts')))));
   },
@@ -187,4 +190,46 @@ function renewCodes(done) {
       const v = modal({ title: 'Your new backup codes', label: 'twofa-new-codes', body: backupCodesView(r.backupCodes, { onDone: () => { v.close(); done(); } }), footer: [], dismissible: false });
     },
   });
+}
+
+/** Install Opsly as an app (own icon, full screen, no browser bar). */
+export function installSection() {
+  const sec = h('section', { class: 'card card-pad', style: 'display:grid;gap:12px', 'data-testid': 'install-section' });
+  const draw = () => {
+    const body = isStandalone()
+      ? [h('p', { class: 'muted', style: 'margin:0' }, icon('check'), ' Opsly is installed on this device.')]
+      : canPrompt()
+        ? [h('p', { class: 'muted', style: 'margin:0' }, 'Open Opsly from its own icon, full screen, like any other app. Updates arrive by themselves.'),
+          h('div', {}, h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'install-btn', onclick: async () => { if (await promptInstall()) toast('Opsly is being installed.', { type: 'success' }); draw(); } }, icon('download'), 'Install app'))]
+        : isIOS()
+          ? [h('ol', { class: 'small', style: 'margin:0;padding-left:18px;display:grid;gap:4px' },
+            h('li', {}, 'Open this page in Safari.'), h('li', {}, 'Tap the Share button.'), h('li', {}, 'Tap "Add to Home Screen", then "Add".'))]
+          : [h('p', { class: 'muted small', style: 'margin:0' }, 'In Chrome or Edge, open the browser menu and choose "Install Opsly" (or "Add to Home screen" on Android).')];
+    sec.replaceChildren(h('h2', {}, 'Install the app'), ...body);
+  };
+  draw();
+  onInstallChange(draw);
+  return sec;
+}
+
+/** Admins: where the data is kept, and whether it survived restarts and updates. */
+function storageSection() {
+  const sec = h('section', { class: 'card card-pad', style: 'display:grid;gap:10px', 'data-testid': 'storage-section' }, h('h2', {}, 'Data storage'), h('div', { class: 'spinner' }));
+  get('/system/storage').then((s) => {
+    const kb = s.sizeBytes == null ? 'unknown' : s.sizeBytes > 1048576 ? `${(s.sizeBytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(s.sizeBytes / 1024))} KB`;
+    const when = (t) => (t ? new Date(t).toLocaleString() : 'unknown');
+    const safe = s.persistent !== false;
+    sec.replaceChildren(h('h2', {}, 'Data storage'),
+      h('div', { class: `banner ${safe ? 'banner-brand' : 'banner-accent'}`, role: 'status' }, icon(safe ? 'shield' : 'alert'),
+        h('span', {}, safe ? 'The database is outside the app folder, so updates keep your data.' : 'The database is inside the app folder: an update can replace it. Set DB_PATH=~/asmin-data/asmin.db in the hosting settings.')),
+      h('dl', { class: 'kv small' },
+        h('dt', {}, 'Database file'), h('dd', { 'data-testid': 'storage-path' }, s.dbPath ?? 'not reported'),
+        h('dt', {}, 'Size'), h('dd', {}, kb),
+        h('dt', {}, 'Server starts with this data'), h('dd', { 'data-testid': 'storage-restarts' }, String(s.restarts || '—')),
+        h('dt', {}, 'First started'), h('dd', {}, when(s.firstStart)),
+        h('dt', {}, 'Last started'), h('dd', {}, when(s.lastStart)),
+        h('dt', {}, 'Version'), h('dd', {}, s.build)),
+      h('p', { class: 'muted small', style: 'margin:0' }, '"Server starts" goes up by one after each update or restart. If it falls back to 1, the update replaced the data.'));
+  }).catch((err) => sec.replaceChildren(h('h2', {}, 'Data storage'), h('p', { class: 'field-error' }, err.message)));
+  return sec;
 }

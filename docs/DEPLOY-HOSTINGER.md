@@ -117,3 +117,9 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 
 - On the first start the database is upgraded to version 6 (adds the `access_requests` table; a `.before-v6-` backup is saved first).
 - The sign-in page now shows **Request access**. Requests appear at the top of **People**, and you get a notification (plus an email when the `SMTP_*` settings are on). Approve to create the account, or Reject. To hide the button, untick *Show "Request access" on the sign-in page* on the People page.
+
+## Updating to release 6 (new Home, stay signed in)
+
+- The database is upgraded to version 7 (adds `sessions.remember`; a `.before-v7-` backup is saved first).
+- After this update people who tick "Keep me signed in" (on by default) stay signed in for 30 days, including across updates.
+- **Check that updates keep your data:** Settings → **Data storage** (admins). "Server starts with this data" goes up by one after every update. If it shows 1 after an update, the update replaced the database: set `DB_PATH=~/asmin-data/asmin.db` in Environment variables and send the runtime log line `Opsly database: …` to your developer.

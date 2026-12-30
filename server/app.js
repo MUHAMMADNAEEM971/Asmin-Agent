@@ -23,6 +23,7 @@ import { mountReports } from './routes/reports.js';
 import { expenseAccess, EXPENSE_ACCESS } from './access.js';
 import { mountPasswordReset } from './routes/passwordReset.js';
 import { mountAccessRequests } from './routes/accessRequests.js';
+import { mountSystem } from './routes/system.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -41,6 +42,11 @@ export function createApp({
   dbPath = defaultDbPath(),
   idleTimeoutMs = 2 * 60 * MIN,
   absoluteTimeoutMs = 12 * 60 * MIN,
+  // "Keep me signed in on this device": stays signed in across updates and restarts for weeks.
+  rememberIdleMs = 7 * 24 * 60 * MIN,
+  rememberAbsoluteMs = 30 * 24 * 60 * MIN,
+  // Recorded by server/index.js: where the data lives, for the admin "Data storage" card.
+  storageInfo = null,
   maxFailedLogins = 5,
   lockMs = 15 * MIN,
   loginRateLimit = 20,
@@ -96,15 +102,16 @@ export function createApp({
     );
   }
 
-  function startSession(req, res, user) {
+  function startSession(req, res, user, { remember = false } = {}) {
     const token = newToken();
     const csrf = newToken();
     const t = now();
-    db.prepare(`INSERT INTO sessions (token_hash, user_id, csrf, created_at, last_seen, expires_at, ip, user_agent)
-      VALUES (?,?,?,?,?,?,?,?)`).run(sha256(token), user.id, csrf, t, t, t + absoluteTimeoutMs,
-      req.ip ?? null, String(req.get('user-agent') ?? '').slice(0, 300));
+    const life = remember ? rememberAbsoluteMs : absoluteTimeoutMs;
+    db.prepare(`INSERT INTO sessions (token_hash, user_id, csrf, created_at, last_seen, expires_at, ip, user_agent, remember)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(sha256(token), user.id, csrf, t, t, t + life,
+      req.ip ?? null, String(req.get('user-agent') ?? '').slice(0, 300), remember ? 1 : 0);
     const secure = secureCookies || req.secure ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(absoluteTimeoutMs / 1000)}${secure}`);
+    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(life / 1000)}${secure}`);
     return csrf;
   }
   const clearCookie = (res) => res.setHeader('Set-Cookie', 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
@@ -119,7 +126,7 @@ export function createApp({
     if (token) {
       const s = db.prepare('SELECT * FROM sessions WHERE token_hash = ?').get(sha256(token));
       const t = now();
-      if (s && s.expires_at > t && s.last_seen + idleTimeoutMs > t) {
+      if (s && s.expires_at > t && s.last_seen + (s.remember ? rememberIdleMs : idleTimeoutMs) > t) {
         const u = db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id);
         if (u && u.active) {
           req.user = u;
@@ -194,7 +201,7 @@ export function createApp({
         .run(email, name, hashPassword(req.body.password), 'admin', now());
       return db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));
     });
-    const csrf = startSession(req, res, user);
+    const csrf = startSession(req, res, user, { remember: true });
     audit(req, 'setup.completed', `user:${user.id}`, {}, user);
     res.status(201).json({ user: publicUser(user), csrf });
   }));
@@ -202,12 +209,14 @@ export function createApp({
   const authCtx = { db, audit, startSession, wrap, requireAuth, requireRole, publicUser, now, maxFailedLogins, lockMs, loginRateLimit, tx };
   mountTwoFactor(app, authCtx);
   mountPasswordReset(app, { db, audit, wrap, now, mailer, appOrigin, resetRateLimit });
+  mountSystem(app, { db, wrap, requireAuth, requireRole, publicDir: path.join(__dirname, '..', 'public'), storageInfo: storageInfo && { ...storageInfo, dbPath: dbPath === ':memory:' ? dbPath : path.resolve(dbPath) } });
   const accessRequests = mountAccessRequests(app, { db, audit, wrap, now, mailer, appOrigin, requireAuth, requireRole, requestRateLimit });
 
   app.post('/api/auth/login', rateLimiter({ windowMs: MIN, max: loginRateLimit }), wrap((req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!email || !password) throw new HttpError(400, 'Enter your email and password.');
+    const remember = req.body?.remember === true;
     const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     const generic = 'Email or password is incorrect.';
     if (!user) {
@@ -239,11 +248,11 @@ export function createApp({
     if (user.totp_enabled) {
       // Password is right; the session starts only after the 6-digit code (POST /api/auth/2fa).
       audit(req, 'auth.2fa_challenge', `user:${user.id}`, {}, user);
-      return res.json({ twoFactor: true, ticket: authCtx.issueTicket(user) });
+      return res.json({ twoFactor: true, ticket: authCtx.issueTicket(user, { remember }) });
     }
     db.prepare('UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?').run(user.id);
-    const csrf = startSession(req, res, user);
-    audit(req, 'auth.login', `user:${user.id}`, {}, user);
+    const csrf = startSession(req, res, user, { remember });
+    audit(req, 'auth.login', `user:${user.id}`, remember ? { remember: true } : {}, user);
     res.json({ user: publicUser(user), csrf });
   }));
 
@@ -465,6 +474,8 @@ export function createApp({
     if (q.assignee === 'me') { where.push('assignee_id = ?'); args.push(user.id); }
     else if (q.assignee === 'none') where.push('assignee_id IS NULL');
     else if (q.assignee && /^\d+$/.test(q.assignee)) { where.push('assignee_id = ?'); args.push(Number(q.assignee)); }
+    // "Created by me": tasks I handed to someone else (or left unassigned) and am waiting on.
+    if (q.creator === 'me') { where.push('created_by = ? AND (assignee_id IS NULL OR assignee_id != ?)'); args.push(user.id, user.id); }
     if (q.ids && /^\d+(,\d+)*$/.test(q.ids)) { const ids = q.ids.split(',').slice(0, 1000).map(Number); where.push(`id IN (${ids.map(() => '?').join(',')})`); args.push(...ids); }
     const today = isValidDate(q.today) ? q.today : new Date().toISOString().slice(0, 10);
     if (q.due === 'overdue') { where.push("due_date < ? AND status != 'done'"); args.push(today); }
@@ -787,6 +798,7 @@ export function createApp({
   }));
 
   // ---------- dashboard ----------
+  const addDaysIso = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
   app.get('/api/stats', requireAuth, wrap((req, res) => {
     const today = isValidDate(req.query.today) ? req.query.today : new Date().toISOString().slice(0, 10);
     const me = req.user.id;
@@ -799,6 +811,11 @@ export function createApp({
       teamOpen: one("SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status != 'done'"),
       teamOverdue: one("SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status != 'done' AND due_date < ?", today),
       doneThisWeek: one("SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status = 'done' AND completed_at >= ?", weekAgo),
+      myWeek: one("SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status != 'done' AND assignee_id = ? AND due_date > ? AND due_date <= ?", me, today, addDaysIso(today, 7)),
+      myDoneThisWeek: one("SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status = 'done' AND assignee_id = ? AND completed_at >= ?", me, weekAgo),
+      delegatedOpen: one("SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status != 'done' AND created_by = ? AND (assignee_id IS NULL OR assignee_id != ?)", me, me),
+      delegatedOverdue: one("SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status != 'done' AND created_by = ? AND (assignee_id IS NULL OR assignee_id != ?) AND due_date < ?", me, me, today),
+      teamTotal: one('SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL'),
       byStatus: Object.fromEntries(STATUSES.map((s) => [s, one('SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NULL AND status = ?', s)])),
       trash: one('SELECT COUNT(*) n FROM tasks WHERE deleted_at IS NOT NULL'),
     });

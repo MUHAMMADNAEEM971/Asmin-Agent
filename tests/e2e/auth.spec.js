@@ -12,7 +12,7 @@ test.describe('Sign in (positive)', () => {
     const page = await ctx.newPage();
     await login(page, user.email, user.password);
     await expect(page.locator('[data-view="home"] h1')).toContainText('Zara');
-    await expect(page.getByRole('region', { name: 'Getting started' })).toBeVisible();
+    await expect(page.getByTestId('setup-card')).toBeVisible();
     // Session survives a reload (no forced re-login).
     await page.reload();
     await expect(page.locator('[data-view="home"] h1')).toContainText('Zara');

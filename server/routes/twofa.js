@@ -48,10 +48,10 @@ export function mountTwoFactor(app, ctx) {
   const tickets = new Map(); // sha256(ticket) -> { userId, expires, attempts }
 
   /** Called by the login route once the password is right. */
-  ctx.issueTicket = (user) => {
+  ctx.issueTicket = (user, { remember = false } = {}) => {
     for (const [k, v] of tickets) if (v.expires < now()) tickets.delete(k);
     const ticket = newToken();
-    tickets.set(sha256(ticket), { userId: user.id, expires: now() + TICKET_MS, attempts: 0 });
+    tickets.set(sha256(ticket), { userId: user.id, expires: now() + TICKET_MS, attempts: 0, remember });
     return ticket;
   };
 
@@ -95,7 +95,7 @@ export function mountTwoFactor(app, ctx) {
     tickets.delete(key);
     db.prepare('UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?').run(user.id);
     const fresh = getUser(user.id);
-    const csrf = startSession(req, res, fresh);
+    const csrf = startSession(req, res, fresh, { remember: Boolean(t.remember) });
     audit(req, 'auth.login', `user:${user.id}`, { method }, fresh);
     res.json({ user: publicUser(fresh), csrf, backupCodesLeft: codesLeft(fresh), usedBackupCode: method === 'backup_code' });
   }));

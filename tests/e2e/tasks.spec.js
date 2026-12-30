@@ -311,7 +311,7 @@ test.describe('Find', () => {
     const t = `Overdue renewal ${uid()}`;
     await createTaskApi(api, { title: t, due_date: localDate(-2), assignee_id: me.id });
     await gotoView(page, '/home');
-    await page.getByTestId('stat-my-overdue').click();
+    await page.getByTestId('stat-overdue').click();
     await expect(page.locator('[data-view="tasks"]')).toBeVisible();
     await expect(page.getByLabel('Filter by due date')).toHaveValue('overdue');
     await expect(row(page, t)).toContainText('overdue');

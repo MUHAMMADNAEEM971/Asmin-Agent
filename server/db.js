@@ -319,7 +319,8 @@ export function openDb(dbPath) {
 // so the tasks table is rebuilt inside one transaction, after a full backup copy.
 // Version 4 adds the expenses tables (created above with CREATE TABLE IF NOT EXISTS).
 // Version 6 adds access_requests ("Request access" on the sign-in page).
-export const SCHEMA_VERSION = 6;
+// Version 7 adds sessions.remember ("Keep me signed in").
+export const SCHEMA_VERSION = 7;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -358,6 +359,8 @@ function migrate(db, dbPath) {
   addColumns(db, 'tasks', { sla_start_minutes: 'INTEGER', sla_done_minutes: 'INTEGER', started_at: 'INTEGER' });
   // Version 5: per-person Expenses access (NULL = the role's default: admin/manager edit, member none).
   addColumns(db, 'users', { expense_access: "TEXT CHECK (expense_access IS NULL OR expense_access IN ('none','view','edit'))" });
+  // Version 7: long "Keep me signed in" sessions.
+  addColumns(db, 'sessions', { remember: 'INTEGER NOT NULL DEFAULT 0' });
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }

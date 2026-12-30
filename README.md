@@ -62,6 +62,11 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 **Files on tasks**
 - Add receipts, contracts, screenshots and forms to a task (drag and drop or tap to choose): images, PDF, Word, Excel, PowerPoint, text, CSV and ZIP, up to 10 MB each. Images show a preview. Removing a file can be undone, and removed files can be brought back later.
 
+**Home**
+- My work at a glance: Overdue, Today, Next 7 days, with Later and No date folded away. Switch to "Created by me" to follow work you handed to others. A short setup list ticks itself off.
+- New versions show a small "Refresh" bar; you stay signed in ("Keep me signed in" lasts 30 days).
+- Install as an app from Settings → Install the app (or the browser menu; on iPhone: Share → Add to Home Screen).
+
 **Accounts**
 - **Forgot password?** on the sign-in page sends a one-time link to the person's email (set up SMTP in the hosting settings; see the deploy guide). The link works once, expires in 30 minutes and signs the person out everywhere.
 - **Request access** on the sign-in page: people without an account ask to join; the admin approves (choosing role and Expenses access) or rejects on the People page. It can be switched off there.

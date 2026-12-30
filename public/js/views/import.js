@@ -29,7 +29,7 @@ export default {
   title: 'Import & export',
   async render(el) {
     el.append(h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Import & export'),
-      h('div', { class: 'muted small' }, 'Bring tasks in from Excel, CSV, PDF, Word, text, JSON or calendar files, and download them in any of these formats.'))));
+      h('div', { class: 'muted small' }, 'Excel, CSV, PDF, Word, text, JSON and calendar files.'))));
     const importCard = h('section', { class: 'card card-pad import-card', 'aria-labelledby': 'imp-h' });
     el.append(importCard, exportSection());
     startImport(importCard);

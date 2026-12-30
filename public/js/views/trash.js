@@ -9,7 +9,7 @@ export default {
   title: 'Trash',
   async render(el, ctx) {
     el.append(h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Trash'),
-      h('div', { class: 'muted small' }, 'Deleted tasks stay here until an admin removes them forever. Their history is always kept.'))));
+      h('div', { class: 'muted small' }, 'Deleted tasks can be restored. History is always kept.'))));
     const host = h('div', {}, loading());
     el.append(host);
 

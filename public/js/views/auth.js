@@ -53,6 +53,7 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
   const pw = passwordInput('password', 'current-password', 'Password');
   const errorBox = h('div', { class: 'banner banner-accent', role: 'alert', hidden: true });
   const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Sign in');
+  const remember = h('input', { type: 'checkbox', id: 'f-remember', name: 'remember', checked: true, 'data-testid': 'remember' });
   const requestBox = h('div', { class: 'auth-alt', hidden: true, 'data-testid': 'request-box' },
     h('span', { class: 'muted' }, "Don't have an account?"),
     h('button', { class: 'btn btn-outline btn-block', type: 'button', 'data-testid': 'request-link', onclick: () => renderRequestAccess(root, { onSuccess, email: email.value }) }, icon('users'), 'Request access'));
@@ -66,7 +67,7 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
       if (!pw.input.value) { setFieldError(pw.input, 'Enter your password.'); pw.input.focus(); return; }
       btn.disabled = true; btn.textContent = 'Signing in…';
       try {
-        const res = await post('/auth/login', { email: email.value, password: pw.input.value });
+        const res = await post('/auth/login', { email: email.value, password: pw.input.value, remember: remember.checked });
         if (res.twoFactor) {
           renderCodeStep(form, {
             ticket: res.ticket, onSuccess,
@@ -92,6 +93,7 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
   errorBox,
   h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Email'), email),
   pw.el,
+  h('label', { class: 'check-row', for: 'f-remember' }, remember, h('span', {}, 'Keep me signed in on this device'), h('span', { class: 'muted small' }, ' (30 days)')),
   btn,
   h('button', { class: 'btn btn-ghost btn-sm link-btn', type: 'button', 'data-testid': 'forgot-link', onclick: () => renderForgot(root, { onSuccess, email: email.value }) }, 'Forgot password?'),
   noAccounts ? h('div', { class: 'auth-alt', 'data-testid': 'back-to-setup' },

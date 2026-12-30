@@ -1,13 +1,14 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 5: Request access)
+**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 6: Home, sessions, updates, install)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **60 / 60 passed** |
-| End-to-end tests (Playwright), release 5 | **806 passed, 0 failed**, 107 skipped on purpose |
+| Unit tests (`node:test`) | **65 / 65 passed** |
+| End-to-end tests (Playwright), release 6 | **854 passed, 0 failed**, 107 skipped on purpose |
+| End-to-end tests, release 5 | 806 passed, 0 failed |
 | End-to-end tests, release 4 | 752 passed, 0 failed |
 | End-to-end tests, release 3 | 716 passed, 0 failed |
 | Database upgrade v3 → v4 | Tasks kept, one backup copy written, second start writes no extra backup (unit test) |
@@ -140,6 +141,14 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Admin exports the audit log as CSV and Excel, filtered by activity; the export is itself recorded.
 - ⛔ Bad period, format, dates or filter → 400; "From" after "To" is caught in the form. ⛔ Members get 403 and see "Managers and admins only"; managers see reports but can't export the audit log; signed out → 401.
 - Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30; blue `#2432dd` + deeper lime `#5f9e14` pass contrast on white, and `#6f78f5` + `#70aa28` on dark). Every bar also has a value label and every chart has a table view.
+
+### Release 6: Home, staying signed in, updates, install (`home.spec.js`, `tests/unit/system.test.js`)
+- ✅ Home groups my open work into Overdue / Today / Next 7 days (open) and Later / No date (folded, remembered after reload); summary counts are right; "Created by me" lists work handed to others; long sections show 5 and "Show N more"; managers see a Team card.
+- ⛔ Done tasks, the old welcome banner, explainer boxes and the text "null" are not shown; my own task is not under "Created by me"; members get no Team card; an empty Home says "You are all caught up"; the setup list stays hidden once hidden.
+- ✅ "Keep me signed in" (on by default) gives a 30-day session that survives an idle gap and the 2FA step. ⛔ Unticked gives 12 h; only `remember: true` counts; signing out ends a remembered session.
+- ✅ A new build shows "A new version of Opsly is ready · Refresh"; refreshing keeps you signed in. ⛔ Same build or a failed check (server restarting) shows nothing.
+- ✅ Settings: "Install the app" for everyone; "Data storage" for admins (file, size, server starts). ⛔ Members cannot see storage (403).
+- Fixed while testing: Calendar day counts were too faint in dark mode on busy days (axe).
 
 ### Receipt photos while adding an expense (`expenses.spec.js`)
 - ✅ The Add expense form has **Receipt photos**: *Take photo* (phones open the camera) and *Choose file*; previews show before saving; files upload right after the entry is saved. Large phone photos are shrunk to a 2000 px JPG first.

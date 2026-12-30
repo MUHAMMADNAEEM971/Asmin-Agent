@@ -16,7 +16,7 @@ export default {
     const host = h('div', {}, loading());
     el.append(
       h('div', { class: 'page-head' },
-        h('div', {}, h('h1', {}, 'Templates'), h('div', { class: 'muted small' }, 'Start common admin work in one click: each template creates a task with a ready checklist, due date and reminder.')),
+        h('div', {}, h('h1', {}, 'Templates'), h('div', { class: 'muted small' }, 'Ready-made tasks with checklists.')),
         h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'template-new', onclick: () => buildTemplate(null, load) }, icon('plus'), 'New template')),
       h('div', { class: 'tpl-tools' }, search, chips),
       host);

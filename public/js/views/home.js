@@ -1,7 +1,16 @@
+// Home = "My work" (PRD R1). Built like the Today views of Todoist/Asana/Linear:
+// - what needs action comes first (approvals, then overdue, today, the next 7 days);
+// - later and undated work is folded away, long sections show 5 and "Show more";
+// - "Created by me" shows work handed to others (PRD: "assigned by me");
+// - a short setup checklist that ticks itself and disappears; a team snapshot for managers.
 import { h, icon, localDateStr } from '../dom.js';
 import { get } from '../api.js';
-import { state, store, isAdmin } from '../state.js';
+import { state, store, isAdmin, isManager } from '../state.js';
 import { taskRow, emptyState, loading } from '../components.js';
+import { isStandalone } from '../install.js';
+
+const LIMIT = 200; // rows fetched for the sections; the counts above come from the server and stay exact
+const SHOW = 5;
 
 export default {
   title: 'Home',
@@ -12,80 +21,141 @@ export default {
   },
 };
 
-async function draw(el, ctx) {
-  {
-    const today = localDateStr();
-    const [stats, mine, recent, inbox] = await Promise.all([
-      get(`/stats?today=${today}`),
-      get(`/tasks?assignee=me&open=1&sort=smart&limit=8&today=${today}`),
-      get('/tasks?sort=updated&limit=6'),
-      state.me.role === 'member' ? null : get('/approvals?view=waiting'),
-    ]);
-    el.replaceChildren();
-    const hour = new Date().getHours();
-    const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return localDateStr(d); };
 
-    el.append(h('div', { class: 'page-head' },
-      h('div', {}, h('h1', {}, `${greet}, ${state.me.name.split(' ')[0]}`),
-        h('div', { class: 'muted' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))),
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.newTask() }, icon('plus'), 'New task')));
-
-    if (!store.get('welcomeDismissed')) {
-      const card = h('section', { class: 'card welcome', 'aria-label': 'Getting started' },
-        h('div', { style: 'display:flex;justify-content:space-between;gap:12px;align-items:flex-start' },
-          h('div', {}, h('h2', {}, 'Welcome to Opsly'), h('p', { style: 'margin:4px 0 0;opacity:.9' }, 'Three steps to get your admin work organised.')),
-          h('button', { class: 'btn btn-sm', type: 'button', style: 'background:rgba(255,255,255,.15);color:inherit', onclick: () => { store.set('welcomeDismissed', true); card.remove(); } }, 'Dismiss')),
-        h('div', { class: 'steps' },
-          step('1', 'Add your first task', 'Type in the quick-add bar, e.g. "Renew domain friday !high".', 'Add a task', () => ctx.newTask()),
-          step('2', 'Use a template', 'Onboarding, offboarding and IT checks with ready checklists.', 'Browse templates', () => ctx.navigate('/templates')),
-          isAdmin() ? step('3', 'Invite your team', 'Add teammates and choose what each person can do.', 'Add people', () => ctx.navigate('/users'))
-            : step('3', 'Plan your week', 'See everything by due date in the calendar.', 'Open calendar', () => ctx.navigate('/calendar'))));
-      el.append(card);
-    }
-
-    el.append(h('div', { class: 'grid-stats' },
-      stat('My overdue', stats.myOverdue, 'alert', stats.myOverdue ? 'attention' : '', '/tasks', { assignee: 'me', due: 'overdue' }),
-      stat('Due today', stats.myToday, 'calendar', '', '/tasks', { assignee: 'me', due: 'today' }),
-      stat('My open tasks', stats.myOpen, 'list', 'brand', '/tasks', { assignee: 'me', status: '' }),
-      stat('Done this week', stats.doneThisWeek, 'check', '', '/tasks', { status: 'done' })));
-
-    function stat(label, n, ic, cls, path, filters) {
-      return h('a', {
-        class: `card stat ${cls}`, href: `#${path}`, 'data-testid': `stat-${label.toLowerCase().replace(/\s+/g, '-')}`,
-        onclick: (e) => { e.preventDefault(); store.set('listFilters', { ...defaultsFilters(), ...filters }); ctx.navigate(path); },
-      }, h('span', { class: 'lbl' }, icon(ic), label), h('span', { class: 'num' }, String(n)));
-    }
-
-    if (inbox?.items.length) {
-      el.append(h('section', { class: 'card card-pad approvals-inbox', 'data-testid': 'approvals-inbox', style: 'margin-bottom:16px' },
-        h('div', { class: 'section-title' }, h('h2', {}, icon('shield'), ` Waiting for your approval (${inbox.waitingCount})`)),
-        h('ul', { class: 'approval-list' }, inbox.items.slice(0, 6).map((a) => h('li', {
-          role: 'button', tabindex: 0, 'data-approval': a.id,
-          onclick: () => ctx.openTask(a.task_id),
-          onkeydown: (e) => { if (e.key === 'Enter') ctx.openTask(a.task_id); },
-        },
-        h('div', { class: 'grow' }, h('b', {}, a.task_title), h('div', { class: 'muted small' }, `${a.requested_by_name}${a.note ? `: ${a.note.slice(0, 90)}` : ''}`)),
-        h('span', { class: 'btn btn-sm btn-primary' }, 'Review'))))));
-    }
-
-    const mineList = mine.length
-      ? h('div', { class: 'card task-list', role: 'list' }, mine.map((t) => taskRow(t, { onOpen: (x) => ctx.openTask(x.id) })))
-      : h('div', { class: 'card' }, emptyState({ iconName: 'sparkle', title: 'You are all caught up', text: 'No open tasks are assigned to you.', action: { label: 'Create a task', onClick: () => ctx.newTask({ assignee_id: state.me.id }) } }));
-    const recentList = recent.length
-      ? h('div', { class: 'card task-list', role: 'list' }, recent.map((t) => taskRow(t, { onOpen: (x) => ctx.openTask(x.id) })))
-      : h('div', { class: 'card' }, emptyState({ iconName: 'history', title: 'No activity yet', text: 'Tasks your team works on will appear here.' }));
-
-    el.append(h('div', { class: 'two-col' },
-      h('section', {}, h('div', { class: 'section-title' }, h('h2', {}, 'My focus'), h('a', { href: '#/tasks', class: 'small' }, 'See all')), mineList),
-      h('section', {}, h('div', { class: 'section-title' }, h('h2', {}, 'Recently updated'), h('span', { class: 'muted small' }, `${stats.teamOpen} open · ${stats.teamOverdue} overdue`)), recentList)));
-  }
+export function sectionOf(t, today) {
+  if (!t.due_date) return 'none';
+  if (t.due_date < today) return 'overdue';
+  if (t.due_date === today) return 'today';
+  if (t.due_date <= addDays(today, 7)) return 'week';
+  return 'later';
 }
 
-function step(n, title, text, label, onClick) {
-  return h('div', { class: 'step' },
-    h('span', { class: 'avatar', style: 'background:#fff;color:var(--brand)' }, n),
-    h('div', {}, h('b', {}, title), h('span', { class: 'small', style: 'opacity:.9' }, text),
-      h('div', {}, h('button', { class: 'btn btn-sm btn-accent', type: 'button', onclick: onClick }, label))));
+const SECTIONS = [
+  { key: 'overdue', title: 'Overdue', icon: 'alert', open: true },
+  { key: 'today', title: 'Today', icon: 'calendar', open: true },
+  { key: 'week', title: 'Next 7 days', icon: 'clock', open: true },
+  { key: 'later', title: 'Later', icon: 'calendar', open: false },
+  { key: 'none', title: 'No date', icon: 'list', open: false },
+];
+
+async function draw(el, ctx) {
+  const today = localDateStr();
+  const view = store.get('homeView', 'mine') === 'delegated' ? 'delegated' : 'mine';
+  const [stats, tasks, inbox] = await Promise.all([
+    get(`/stats?today=${today}`),
+    get(`/tasks?${view === 'mine' ? 'assignee=me' : 'creator=me'}&open=1&sort=smart&limit=${LIMIT}&today=${today}`),
+    state.me.role === 'member' ? null : get('/approvals?view=waiting').catch(() => null),
+  ]);
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+
+  const head = h('div', { class: 'page-head home-head' },
+    h('div', {}, h('h1', {}, `${greet}, ${state.me.name.split(' ')[0]}`),
+      h('div', { class: 'muted' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))),
+    h('button', { class: 'btn btn-primary hide-mobile', type: 'button', onclick: () => ctx.newTask() }, icon('plus'), 'New task'));
+
+  const go = (filters) => (e) => { e.preventDefault(); store.set('listFilters', { ...defaultsFilters(), ...filters }); ctx.navigate('/tasks'); };
+  const pill = (key, label, n, filters, cls = '') => h('a', { class: `home-stat ${cls}`, href: '#/tasks', 'data-testid': `stat-${key}`, onclick: go(filters) },
+    h('span', { class: 'num' }, String(n)), h('span', { class: 'lbl' }, label));
+  const summary = h('div', { class: 'home-stats', 'aria-label': 'My work at a glance' },
+    pill('overdue', 'Overdue', stats.myOverdue, { assignee: 'me', due: 'overdue' }, stats.myOverdue ? 'attention' : ''),
+    pill('today', 'Due today', stats.myToday, { assignee: 'me', due: 'today' }),
+    pill('week', 'Next 7 days', stats.myWeek, { assignee: 'me', due: 'week' }),
+    pill('done', 'Done this week', stats.myDoneThisWeek, { assignee: 'me', status: 'done' }));
+
+  const main = h('section', { class: 'home-main', 'aria-label': 'My work' }, myWork(tasks, view, stats, today, ctx, el));
+  const side = h('aside', { class: 'home-side' },
+    inbox?.items?.length ? approvalsCard(inbox, ctx) : null,
+    setupCard(stats, ctx),
+    isManager() ? teamCard(stats, ctx) : null);
+  // Approvals need action: in one column (phones, tablets) CSS moves them above the task list.
+  // Native replaceChildren() would print a skipped (null) part as the text "null".
+  el.replaceChildren(...[head, summary, h('div', { class: 'home-grid' }, main, side)].filter(Boolean));
+}
+
+function myWork(tasks, view, stats, today, ctx, el) {
+  const tabs = h('div', { class: 'segmented home-tabs', role: 'group', 'aria-label': 'Whose work' },
+    [['mine', 'Assigned to me', stats.myOpen], ['delegated', 'Created by me', stats.delegatedOpen]].map(([v, label, n]) => h('button', {
+      type: 'button', 'aria-pressed': String(view === v), 'data-testid': `home-tab-${v}`,
+      onclick: () => { if (view !== v) { store.set('homeView', v); draw(el, ctx); } },
+    }, label, h('span', { class: 'tab-count' }, String(n)))));
+  const headRow = h('div', { class: 'section-title' }, tabs, h('a', { href: '#/tasks', class: 'small hide-mobile', onclick: (e) => { e.preventDefault(); store.set('listFilters', { ...defaultsFilters(), ...(view === 'mine' ? { assignee: 'me' } : {}) }); ctx.navigate('/tasks'); } }, 'All tasks'));
+
+  if (!tasks.length) {
+    return [headRow, h('div', { class: 'card' }, view === 'mine'
+      ? emptyState({ iconName: 'sparkle', title: 'You are all caught up', text: stats.teamTotal ? 'Nothing open is assigned to you.' : 'Add your first task to get started.', action: { label: 'New task', onClick: () => ctx.newTask({ assignee_id: state.me.id }) } })
+      : emptyState({ iconName: 'users', title: 'Nothing waiting on others', text: 'Tasks you create for teammates show up here until they are done.' }))];
+  }
+  const groups = Object.fromEntries(SECTIONS.map((s) => [s.key, []]));
+  for (const t of tasks) groups[sectionOf(t, today)].push(t);
+  const folded = store.get('homeFolded', {});
+  const sections = SECTIONS.filter((s) => groups[s.key].length).map((s) => {
+    const items = groups[s.key];
+    let expanded = false;
+    const list = h('div', { class: 'task-list', role: 'list' });
+    const more = h('button', { class: 'btn btn-ghost btn-sm home-more', type: 'button' });
+    const fill = () => {
+      const shown = expanded ? items : items.slice(0, SHOW);
+      list.replaceChildren(...shown.map((t) => taskRow(t, { onOpen: (x) => ctx.openTask(x.id), compact: true, showAssignee: view === 'delegated' })));
+      more.hidden = items.length <= SHOW;
+      more.textContent = expanded ? 'Show less' : `Show ${items.length - SHOW} more`;
+    };
+    more.onclick = () => { expanded = !expanded; fill(); };
+    fill();
+    const open = folded[s.key] === undefined ? s.open : !folded[s.key];
+    // Saved on the click itself (the "toggle" event arrives later, after a quick reload it can be lost).
+    const box = h('details', { class: `card home-section sec-${s.key}`, open, 'data-section': s.key },
+      h('summary', { onclick: () => { store.set('homeFolded', { ...store.get('homeFolded', {}), [s.key]: box.open }); } }, icon(s.icon), h('span', { class: 'sec-title' }, s.title), h('span', { class: 'sec-count' }, String(items.length))),
+      list, more);
+    return box;
+  });
+  return [headRow, h('div', { class: 'home-sections' }, sections),
+    tasks.length >= LIMIT ? h('p', { class: 'muted small' }, `Showing the first ${LIMIT}. Open All tasks to see everything.`) : null];
+}
+
+function approvalsCard(inbox, ctx) {
+  return h('section', { class: 'card card-pad approvals-inbox', 'data-testid': 'approvals-inbox' },
+    h('div', { class: 'section-title' }, h('h2', {}, icon('shield'), ` Needs your approval (${inbox.waitingCount})`)),
+    h('ul', { class: 'approval-list' }, inbox.items.slice(0, 5).map((a) => h('li', {
+      role: 'button', tabindex: 0, 'data-approval': a.id,
+      onclick: () => ctx.openTask(a.task_id),
+      onkeydown: (e) => { if (e.key === 'Enter') ctx.openTask(a.task_id); },
+    },
+    h('div', { class: 'grow' }, h('b', {}, a.task_title), h('div', { class: 'muted small' }, `${a.requested_by_name}${a.note ? `: ${a.note.slice(0, 90)}` : ''}`)),
+    h('span', { class: 'btn btn-sm btn-primary' }, 'Review')))));
+}
+
+/** Ticks itself from real data; hidden once everything is done or when dismissed. */
+function setupCard(stats, ctx) {
+  if (store.get('setupDismissed')) return null;
+  const items = [
+    { done: stats.teamTotal > 0, label: 'Add your first task', act: () => ctx.newTask() },
+    isAdmin() ? { done: state.users.length > 1, label: 'Add a teammate', act: () => ctx.navigate('/users') } : null,
+    { done: Boolean(state.me.twoFactor), label: 'Turn on two-step sign-in', act: () => ctx.navigate('/settings') },
+    { done: isStandalone() || store.get('installSeen'), label: 'Install Opsly on your phone', act: () => { store.set('installSeen', true); ctx.navigate('/settings'); } },
+  ].filter(Boolean);
+  const left = items.filter((i) => !i.done).length;
+  if (!left) return null;
+  const card = h('section', { class: 'card card-pad setup-card', 'data-testid': 'setup-card' },
+    h('div', { class: 'section-title' }, h('h2', {}, 'Get set up'), h('span', { class: 'muted small' }, `${items.length - left} of ${items.length}`)),
+    h('div', { class: 'progress', 'aria-hidden': 'true' }, h('span', { style: `width:${((items.length - left) / items.length) * 100}%` })),
+    h('ul', { class: 'setup-list' }, items.map((i) => h('li', { class: i.done ? 'done' : '' },
+      h('span', { class: 'tick' }, icon('check')),
+      i.done ? h('span', {}, i.label) : h('button', { class: 'link-like', type: 'button', onclick: i.act }, i.label)))),
+    h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'data-testid': 'setup-dismiss', onclick: () => { store.set('setupDismissed', true); card.remove(); } }, 'Hide'));
+  return card;
+}
+
+function teamCard(stats, ctx) {
+  const row = (label, n, filters, cls = '') => h('a', { class: `team-row ${cls}`, href: '#/tasks', onclick: (e) => { e.preventDefault(); store.set('listFilters', { ...defaultsFilters(), ...filters }); ctx.navigate('/tasks'); } },
+    h('span', {}, label), h('b', {}, String(n)));
+  return h('section', { class: 'card card-pad team-card', 'data-testid': 'team-card' },
+    h('div', { class: 'section-title' }, h('h2', {}, 'Team'), h('a', { href: '#/reports', class: 'small' }, 'Reports')),
+    row('Open', stats.teamOpen, {}),
+    row('Overdue', stats.teamOverdue, { due: 'overdue' }, stats.teamOverdue ? 'attention' : ''),
+    row('Done this week', stats.doneThisWeek, { status: 'done' }),
+    stats.delegatedOverdue ? row('Overdue, created by you', stats.delegatedOverdue, { due: 'overdue' }, 'attention') : null);
 }
 
 export function defaultsFilters() {

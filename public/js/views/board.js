@@ -22,17 +22,6 @@ export default {
     const save = () => store.set('boardPrefs', prefs);
     const host = h('div', {});
 
-    const explainer = h('details', { class: 'card card-pad explainer', open: !store.get('boardExplained', false), 'data-testid': 'board-explainer' },
-      h('summary', {}, icon('info'), h('b', {}, 'What is the Board?')),
-      h('div', { class: 'explainer-body' },
-        h('p', {}, 'A board (also called Kanban) shows your tasks as cards in columns, so the whole team can see at a glance what is waiting, what is being worked on and what is finished.'),
-        h('ol', {},
-          h('li', {}, h('b', {}, 'Columns are stages. '), 'To do → In progress → Review → Done. Each card sits in the column that matches its status.'),
-          h('li', {}, h('b', {}, 'Drag to update. '), 'Drag a card to another column and the task is saved with the new value. A toast lets you undo it. On phones, use the ⋯ button on a card.'),
-          h('li', {}, h('b', {}, 'Group differently. '), 'Use "Group by" to see columns by priority, by person (who is overloaded?) or by category. Dragging then changes that field.'),
-          h('li', {}, h('b', {}, 'Watch the limits. '), `A column with more than ${WIP_LIMIT} open cards gets a green line on top: finish work before starting more.`)),
-        h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => { explainer.open = false; store.set('boardExplained', true); } }, 'Got it')));
-    explainer.addEventListener('toggle', () => { if (!explainer.open) store.set('boardExplained', true); });
 
     const groupSel = h('select', { class: 'select', 'aria-label': 'Group by', 'data-testid': 'board-group', onchange: (e) => { prefs.group = e.target.value; save(); draw(); } },
       Object.entries(GROUPS).map(([k, g]) => h('option', { value: k, selected: prefs.group === k }, `Group by ${g.label.toLowerCase()}`)));
@@ -40,9 +29,8 @@ export default {
 
     el.append(
       h('div', { class: 'page-head' },
-        h('div', {}, h('h1', {}, 'Board'), h('div', { class: 'muted small' }, 'Drag cards between columns, or use the ⋯ button to move them.')),
+        h('div', {}, h('h1', {}, 'Board')),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.newTask() }, icon('plus'), 'New task')),
-      explainer,
       h('div', { class: 'cal-filters board-tools' }, groupSel, searchInput,
         h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: prefs.mine, onchange: (e) => { prefs.mine = e.target.checked; save(); draw(); } }), 'Only mine'),
         h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: prefs.hideDone, onchange: (e) => { prefs.hideDone = e.target.checked; save(); draw(); } }), 'Hide done')),
