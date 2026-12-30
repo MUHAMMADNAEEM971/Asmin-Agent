@@ -119,7 +119,7 @@ npm run test:e2e
 - **Phones** (screens 900 px wide or less) get the bottom nav + **+** button. Laptops get the sidebar + quick-add bar.
 
 ## 6. QA status
-- Last full run (release 5): **794 passed, 0 failed, 107 skipped on purpose**; unit 60/60. Release 4: 752 passed. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
+- Last full run (release 5): **806 passed, 0 failed, 107 skipped on purpose**; unit 60/60. Release 4: 752 passed. Previous release: 522 passed (API-only checks run on one device only; laptop-only and phone-only checks are skipped on the other devices).
 - Device profiles: Desktop 1440, Laptop 1280, iPad gen 7, Pixel 7, iPhone 14, iPhone SE (320 px).
 - **Only Chromium** exists in the build environment. iOS sizes are emulated on Chromium, and real WebKit and Firefox have **not** been run.
 - 10 defects were found and fixed; see the QA report. The most important was the new-task title box grabbing focus after every redraw, which caused early saves.
@@ -134,6 +134,7 @@ npm run test:e2e
 - [ ] Confirm with the user what "no copy paste" meant.
 - [ ] Open a pull request into `main` (the user hasn't decided yet).
 - [x] Release 2: two-step sign-in, file attachments, approvals, time limits, reports, audit log export.
+- [x] Receipt photos in the Add expense form (camera on phones, shrink to 2000 px JPG, upload after save).
 - [x] Release 5: Request access (sign-in page) with admin approval on People; app icons for installing; generated temp password always valid.
 - [x] Release 4: forgot password by email (needs SMTP_* in hPanel), view-only Expenses access per person.
 - [ ] Turn on SMTP on the live site (the user must create a Gmail app password or a Hostinger mailbox and enter it in hPanel).

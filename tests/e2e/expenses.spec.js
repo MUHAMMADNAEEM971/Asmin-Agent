@@ -154,6 +154,68 @@ test.describe('Expenses', () => {
     await expect(editor(page).getByTestId('xp-receipts')).not.toContainText('fake.png');
   });
 
+  test('receipt photos can be added while adding the expense; a big phone photo is shrunk to a JPG', async ({ page }) => {
+    const api = await apiFor(page);
+    const fund = await newFund(api);
+    const details = `Lunch bill ${uid()}`;
+    await openFund(page, fund);
+    await page.getByTestId('xp-add').click();
+    const ed = editor(page);
+    await expect(ed.getByTestId('xp-pending-receipts')).toContainText('Optional: add a photo');
+    await ed.getByLabel('Amount (Rs)').fill('850');
+    await ed.getByLabel('Details').fill(details);
+    // A 2400 × 1600 "camera photo" made in the browser.
+    const big = Buffer.from(await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 2400; c.height = 1600;
+      const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 2400, 1600);
+      gr.addColorStop(0, '#2432dd'); gr.addColorStop(1, '#abfb4e'); g.fillStyle = gr; g.fillRect(0, 0, 2400, 1600);
+      return c.toDataURL('image/png').split(',')[1];
+    }), 'base64');
+    const input = ed.getByTestId('xp-receipt-input');
+    await input.setInputFiles([
+      { name: 'IMG_2041.png', mimeType: 'image/png', buffer: big },
+      { name: 'bill.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n') },
+      { name: 'extra.png', mimeType: 'image/png', buffer: PNG },
+    ]);
+    const pending = ed.getByTestId('xp-pending-receipts');
+    await expect(pending.locator('li[data-file]')).toHaveCount(3);
+    await expect(pending.locator('li[data-file="IMG_2041.jpg"] img.xp-thumb')).toBeVisible();
+    // Changed my mind about one: it is removed before saving and never uploaded.
+    await pending.getByRole('button', { name: 'Remove extra.png' }).click();
+    await expect(pending.locator('li[data-file]')).toHaveCount(2);
+    await ed.getByTestId('xp-save').click();
+    await expect(page.locator('.toast').filter({ hasText: 'Expense added with 2 receipts' })).toBeVisible();
+
+    const entry = (await api.get(`/expenses?fund=${fund.id}`)).body.entries.find((e) => e.details === details);
+    const saved = (await api.get(`/expenses/${entry.id}`)).body.receipts;
+    expect(saved.map((r) => r.filename).sort()).toEqual(['IMG_2041.jpg', 'bill.pdf']);
+    const jpg = saved.find((r) => r.filename === 'IMG_2041.jpg');
+    expect(jpg.mime).toBe('image/jpeg');
+    expect(jpg.size).toBeLessThan(big.length);
+    await page.locator('.xp-row').filter({ hasText: details }).click();
+    await expect(editor(page).getByTestId('xp-receipts')).toContainText('IMG_2041.jpg');
+  });
+
+  test('NEGATIVE: a wrong file type is refused before saving; a fake image saves the entry and says the receipt failed', async ({ page }) => {
+    const api = await apiFor(page);
+    const fund = await newFund(api);
+    const details = `Taxi ${uid()}`;
+    await openFund(page, fund);
+    await page.getByTestId('xp-add').click();
+    const ed = editor(page);
+    await ed.getByLabel('Amount (Rs)').fill('400');
+    await ed.getByLabel('Details').fill(details);
+    await ed.getByTestId('xp-receipt-input').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+    await expect(page.locator('.toast.error')).toContainText('only photos');
+    await expect(ed.getByTestId('xp-pending-receipts').locator('li[data-file]')).toHaveCount(0);
+    await ed.getByTestId('xp-receipt-input').setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('<script>alert(1)</script>') });
+    await ed.getByTestId('xp-save').click();
+    await expect(page.locator('.toast.error').filter({ hasText: 'Entry added, but the receipt fake.png could not be uploaded' })).toBeVisible();
+    const entries = (await api.get(`/expenses?fund=${fund.id}`)).body.entries.filter((e) => e.details === details);
+    expect(entries).toHaveLength(1); // saved once, not twice
+    expect((await api.get(`/expenses/${entries[0].id}`)).body.receipts).toHaveLength(0);
+  });
+
   test('exports Excel, CSV and PDF with a running balance', async ({ page }) => {
     const api = await apiFor(page);
     const fund = await newFund(api);

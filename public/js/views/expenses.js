@@ -29,6 +29,51 @@ function readBase64(file) {
     r.readAsDataURL(file);
   });
 }
+const MAX_RECEIPT_MB = 10;
+const MAX_RECEIPTS = 10;
+const touch = () => window.matchMedia?.('(pointer: coarse)').matches;
+/** Phone photos are often 3–12 MB: shrink large ones to a sharp 2000 px JPEG before upload. */
+async function shrinkImage(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !window.createImageBitmap) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size < 1.5 * 1024 * 1024) { bmp.close?.(); return file; }
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return file; }
+}
+/** Small preview as a data: URL (the CSP allows data: images, not blob:). */
+async function thumbnail(file) {
+  if (!file.type.startsWith('image/') || !window.createImageBitmap) return null;
+  try {
+    const bmp = await createImageBitmap(file);
+    const s = 96 / Math.max(bmp.width, bmp.height);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * s)); c.height = Math.max(1, Math.round(bmp.height * s));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    return c.toDataURL('image/jpeg', 0.7);
+  } catch { return null; }
+}
+/** "Take photo" (phones: opens the camera) and "Choose file" buttons sharing one handler. */
+function receiptPickers(onFiles) {
+  const mk = (attrs) => {
+    const input = h('input', { type: 'file', hidden: true, ...attrs });
+    input.addEventListener('change', () => { const files = [...input.files]; input.value = ''; if (files.length) onFiles(files); });
+    return input;
+  };
+  const camera = mk({ accept: 'image/*', capture: 'environment', 'data-testid': 'xp-receipt-camera' });
+  const chooser = mk({ accept: RECEIPT_ACCEPT, multiple: true, 'data-testid': 'xp-receipt-input' });
+  return [
+    touch() ? h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => camera.click() }, icon('image'), 'Take photo') : null,
+    h('button', { class: 'btn btn-outline btn-sm', type: 'button', 'data-testid': 'xp-receipt-add', onclick: () => chooser.click() }, icon('paperclip'), touch() ? 'Choose file' : 'Add receipt'),
+    camera, chooser,
+  ];
+}
 const download = (href) => { const a = h('a', { href, download: '' }); document.body.append(a); a.click(); a.remove(); };
 
 export default {
@@ -229,6 +274,8 @@ export default {
       }
 
       const extras = h('div', {});
+      const pending = isNew && canEdit ? pendingReceipts() : null;
+      if (pending) extras.append(pending.el);
       if (!isNew) {
         extras.append(receiptsBox(current, detail), historyBox(detail.history));
         if (current.source && current.source !== 'manual') extras.prepend(h('p', { class: 'muted small' }, `Imported from ${current.source}`));
@@ -263,10 +310,19 @@ export default {
             fundId = r.fund.id;
           }
           body.fund_id = Number(fundId);
-          if (isNew) await post('/expenses', body);
-          else await patch(`/expenses/${current.id}`, { ...body, version: current.version });
+          if (isNew) {
+            const created = (await post('/expenses', body)).entry;
+            current = created; // a retry after a failed receipt must not add the entry twice
+            const failed = pending ? await pending.upload(created.id, (t) => { saveBtn.textContent = t; }) : [];
+            m.close();
+            if (failed.length) toast(`Entry added, but ${failed.length === 1 ? `the receipt ${failed[0]}` : `${failed.length} receipts`} could not be uploaded. Open the entry and press "Add receipt" to try again.`, { type: 'error' });
+            else toast(`${kind === 'expense' ? 'Expense' : 'Cash received'} added${pending?.count() ? ` with ${pending.count()} receipt${pending.count() === 1 ? '' : 's'}` : ''}.`, { type: 'success' });
+            load();
+            return;
+          }
+          await patch(`/expenses/${current.id}`, { ...body, version: current.version });
           m.close();
-          toast(isNew ? `${kind === 'expense' ? 'Expense' : 'Cash received'} added.` : 'Saved.', { type: 'success' });
+          toast('Saved.', { type: 'success' });
           load();
         } catch (err) {
           saveBtn.disabled = false;
@@ -291,10 +347,45 @@ export default {
       }
     }
 
+    /** Receipts picked while adding a new entry: kept in the browser, uploaded right after the entry is saved. */
+    function pendingReceipts() {
+      let files = [];
+      const ul = h('ul', { class: 'file-list xp-receipts', 'data-testid': 'xp-pending-receipts' });
+      const draw = () => {
+        ul.replaceChildren(...files.map((p) => h('li', { 'data-file': p.file.name },
+          p.thumb ? h('img', { class: 'xp-thumb', src: p.thumb, alt: '' }) : h('span', { class: 'file-icon' }, icon(p.file.type.startsWith('image/') ? 'image' : 'file')),
+          h('span', { class: 'file-meta' }, h('span', { class: 'file-name' }, p.file.name), h('span', { class: 'muted small' }, `${fmtBytes(p.file.size)} · uploads on Add`)),
+          h('button', { class: 'btn btn-ghost btn-icon btn-sm', type: 'button', 'aria-label': `Remove ${p.file.name}`, onclick: () => { files = files.filter((x) => x !== p); draw(); } }, icon('trash')))));
+        if (!files.length) ul.append(h('li', { class: 'file-empty muted small' }, 'Optional: add a photo of the bill or receipt (JPG, PNG or PDF).'));
+      };
+      const add = async (list) => {
+        for (const raw of list) {
+          if (files.length >= MAX_RECEIPTS) { toast(`At most ${MAX_RECEIPTS} receipts per entry.`, { type: 'error' }); break; }
+          if (!/\.(png|jpe?g|gif|webp|pdf)$/i.test(raw.name) && !/^image\/(png|jpeg|gif|webp)$/.test(raw.type)) { toast(`${raw.name}: only photos (JPG, PNG, GIF, WebP) or PDF.`, { type: 'error' }); continue; }
+          const file = await shrinkImage(raw);
+          if (file.size > MAX_RECEIPT_MB * 1024 * 1024) { toast(`${raw.name} is larger than ${MAX_RECEIPT_MB} MB.`, { type: 'error' }); continue; }
+          files.push({ file, thumb: await thumbnail(file) });
+        }
+        draw();
+      };
+      draw();
+      return {
+        count: () => files.length,
+        el: h('div', { class: 'xp-section' }, h('div', { class: 'xp-section-head' }, h('h3', {}, 'Receipt photos')), h('div', { class: 'xp-pick-row' }, receiptPickers(add)), ul),
+        async upload(id, progress) {
+          const failed = [];
+          for (const [i, p] of files.entries()) {
+            progress(`Uploading ${i + 1} of ${files.length}…`);
+            try { await post(`/expenses/${id}/receipts`, { filename: p.file.name, data: await readBase64(p.file) }); } catch { failed.push(p.file.name); }
+          }
+          return failed;
+        },
+      };
+    }
+
     function receiptsBox(entry, detail) {
       let list = detail.receipts.slice();
       const ul = h('ul', { class: 'file-list xp-receipts', 'data-testid': 'xp-receipts' });
-      const input = h('input', { type: 'file', accept: RECEIPT_ACCEPT, multiple: true, hidden: true, 'data-testid': 'xp-receipt-input' });
       const status = h('span', { class: 'muted small', role: 'status', 'aria-live': 'polite' });
       const draw = () => {
         ul.replaceChildren(...list.map((r) => h('li', { 'data-file': r.filename },
@@ -310,21 +401,22 @@ export default {
           } }, icon('trash')))));
         if (!list.length) ul.append(h('li', { class: 'file-empty muted small' }, canEdit ? 'No receipt yet. Add a photo or PDF of the bill.' : 'No receipt.'));
       };
-      input.addEventListener('change', async () => {
-        for (const file of [...input.files]) {
-          if (file.size > 10 * 1024 * 1024) { toast(`${file.name} is larger than 10 MB.`, { type: 'error' }); continue; }
+      const addFiles = async (picked) => {
+        for (const raw of picked) {
+          const file = await shrinkImage(raw);
+          if (file.size > MAX_RECEIPT_MB * 1024 * 1024) { toast(`${file.name} is larger than ${MAX_RECEIPT_MB} MB.`, { type: 'error' }); continue; }
           status.textContent = `Uploading ${file.name}…`;
           try {
             const r = await post(`/expenses/${entry.id}/receipts`, { filename: file.name, data: await readBase64(file) });
             list.push(r.receipt); draw();
           } catch (err) { toastError(err); }
         }
-        status.textContent = ''; input.value = ''; load();
-      });
+        status.textContent = ''; load();
+      };
       draw();
       return h('div', { class: 'xp-section' },
-        h('div', { class: 'xp-section-head' }, h('h3', {}, 'Receipts'), status,
-          canEdit ? h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => input.click() }, icon('paperclip'), 'Add receipt') : null, input),
+        h('div', { class: 'xp-section-head' }, h('h3', {}, 'Receipts'), status),
+        canEdit ? h('div', { class: 'xp-pick-row' }, receiptPickers(addFiles)) : null,
         ul);
     }
 

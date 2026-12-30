@@ -7,7 +7,7 @@
 | Suite | Result |
 |---|---|
 | Unit tests (`node:test`) | **60 / 60 passed** |
-| End-to-end tests (Playwright), release 5 | **794 passed, 0 failed**, 107 skipped on purpose |
+| End-to-end tests (Playwright), release 5 | **806 passed, 0 failed**, 107 skipped on purpose |
 | End-to-end tests, release 4 | 752 passed, 0 failed |
 | End-to-end tests, release 3 | 716 passed, 0 failed |
 | Database upgrade v3 → v4 | Tasks kept, one backup copy written, second start writes no extra backup (unit test) |
@@ -140,6 +140,10 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Admin exports the audit log as CSV and Excel, filtered by activity; the export is itself recorded.
 - ⛔ Bad period, format, dates or filter → 400; "From" after "To" is caught in the form. ⛔ Members get 403 and see "Managers and admins only"; managers see reports but can't export the audit log; signed out → 401.
 - Chart colours checked with a colour-vision validator in light and dark mode (CVD separation ΔE ≥ 30; blue `#2432dd` + deeper lime `#5f9e14` pass contrast on white, and `#6f78f5` + `#70aa28` on dark). Every bar also has a value label and every chart has a table view.
+
+### Receipt photos while adding an expense (`expenses.spec.js`)
+- ✅ The Add expense form has **Receipt photos**: *Take photo* (phones open the camera) and *Choose file*; previews show before saving; files upload right after the entry is saved. Large phone photos are shrunk to a 2000 px JPG first.
+- ⛔ Non-photo/PDF files are refused before saving; a removed file is never uploaded; a fake image saves the entry once and says which receipt failed.
 
 ### Release 5: Request access (`requests.spec.js`, `tests/unit/requests.test.js`)
 - ✅ Sign-in page shows "Don't have an account? Request access". Name, email and an optional note go to the admin, who gets a notification (and an email when SMTP is on).
