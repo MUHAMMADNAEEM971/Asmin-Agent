@@ -46,6 +46,7 @@ server/routes/passwordReset.js  forgot password: one-time emailed link (hash sto
 server/mailer.js     SMTP mailer from SMTP_* env (nodemailer), reset/changed email texts
 server/routes/accessRequests.js  Request access: public request, admin list/reject/on-off; approveInTx() used by POST /api/users (access_request_id)
 server/routes/system.js  GET /api/version (build id = hash of public/), GET /api/system/storage (admin), recordBoot() start counter
+server/app.js static: "/" and "/index.html" are rendered with /b/<build>/ asset URLs (no-cache page, immutable assets) because Hostinger caches /js and /css for 7 days
 public/js/appUpdates.js  checks /api/version on focus/visibility/5 min; "new version" bar; reloads on next page change when nothing is being edited
 public/js/install.js  beforeinstallprompt capture; Settings "Install the app"
 server/access.js     expenseAccess(user): admin edit; users.expense_access or role default (manager edit, member none)

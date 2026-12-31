@@ -209,7 +209,7 @@ export function createApp({
   const authCtx = { db, audit, startSession, wrap, requireAuth, requireRole, publicUser, now, maxFailedLogins, lockMs, loginRateLimit, tx };
   mountTwoFactor(app, authCtx);
   mountPasswordReset(app, { db, audit, wrap, now, mailer, appOrigin, resetRateLimit });
-  mountSystem(app, { db, wrap, requireAuth, requireRole, publicDir: path.join(__dirname, '..', 'public'), storageInfo: storageInfo && { ...storageInfo, dbPath: dbPath === ':memory:' ? dbPath : path.resolve(dbPath) } });
+  const { build } = mountSystem(app, { db, wrap, requireAuth, requireRole, publicDir: path.join(__dirname, '..', 'public'), storageInfo: storageInfo && { ...storageInfo, dbPath: dbPath === ':memory:' ? dbPath : path.resolve(dbPath) } });
   const accessRequests = mountAccessRequests(app, { db, audit, wrap, now, mailer, appOrigin, requireAuth, requireRole, requestRateLimit });
 
   app.post('/api/auth/login', rateLimiter({ windowMs: MIN, max: loginRateLimit }), wrap((req, res) => {
@@ -983,7 +983,24 @@ export function createApp({
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // ---------- static front end ----------
-  app.use(express.static(path.join(__dirname, '..', 'public'), {
+  // Some hosts (Hostinger) serve .js/.css straight from disk with "keep for 7 days", ignoring our
+  // headers, so a release kept running old code until people cleared their cache. The page itself
+  // always comes from here (no-cache) and points at /b/<build>/..., a new address each release. Those
+  // URLs never change content, so they may be cached for good. Relative imports keep the prefix.
+  const publicDir = path.join(__dirname, '..', 'public');
+  const rawIndex = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+  const builtIndex = rawIndex.replace(/(href|src)="\/(css|js)\//g, `$1="/b/${build}/$2/`);
+  const sendIndex = (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(builtIndex);
+  };
+  app.get(['/', '/index.html'], sendIndex);
+  const forever = express.static(publicDir, { index: false, immutable: true, maxAge: '365d' });
+  // A page opened before an update may still ask for a file under its old build: serve the current
+  // copy, but do not let it be cached under the old address.
+  const fresh = express.static(publicDir, { index: false, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') });
+  app.use('/b/:build', (req, res, next) => (req.params.build === build ? forever : fresh)(req, res, next));
+  app.use(express.static(publicDir, {
     index: 'index.html',
     setHeaders: (res, file) => {
       // The app has no build step, so file names never change between releases. "no-cache" makes

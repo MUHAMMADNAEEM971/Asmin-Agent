@@ -167,8 +167,12 @@ test.describe('Sign-in page layout in dark mode', () => {
 
   test('the heading and the line under it do not overlap', async ({ page }) => {
     await page.goto('/');
-    const title = await page.locator('.auth-card h1').boundingBox();
-    const sub = await page.locator('.auth-card .sub').boundingBox();
-    expect(sub.y).toBeGreaterThanOrEqual(title.y + title.height);
+    // Measure once styles and fonts have settled (a busy phone can paint before the stylesheet lands).
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(async () => {
+      const title = await page.locator('.auth-card h1').boundingBox();
+      const sub = await page.locator('.auth-card .sub').boundingBox();
+      return sub.y - (title.y + title.height);
+    }).toBeGreaterThanOrEqual(0);
   });
 });

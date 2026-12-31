@@ -123,3 +123,7 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - The database is upgraded to version 7 (adds `sessions.remember`; a `.before-v7-` backup is saved first).
 - After this update people who tick "Keep me signed in" (on by default) stay signed in for 30 days, including across updates.
 - **Check that updates keep your data:** Settings → **Data storage** (admins). "Server starts with this data" goes up by one after every update. If it shows 1 after an update, the update replaced the database: set `DB_PATH=~/asmin-data/asmin.db` in Environment variables and send the runtime log line `Opsly database: …` to your developer.
+
+## Why updates now show up without clearing the cache
+
+Hostinger's web server serves `.js` and `.css` files straight from disk with "keep for 7 days", which ignores the app's own headers. So after an update, browsers kept the old code. The page now comes from the app (never cached) and loads its files from `/b/<build>/…`, a new address for every release. Old addresses still work but aren't cached.

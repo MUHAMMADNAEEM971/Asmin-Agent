@@ -123,3 +123,38 @@ test('storage: admins see where the data lives and how many starts it survived; 
     } finally { s.close(); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('front-end files load from a per-release address that may be cached for good', async () => {
+  const { app } = createApp({ dbPath: ':memory:' });
+  const srv = app.listen(0);
+  const B = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const { build } = await (await fetch(`${B}/api/version`)).json();
+    const page = await fetch(`${B}/`);
+    assert.equal(page.headers.get('cache-control'), 'no-cache');
+    const html = await page.text();
+    assert.ok(html.includes(`src="/b/${build}/js/main.js"`), html);
+    assert.ok(html.includes(`href="/b/${build}/css/app.css"`));
+    assert.ok(!html.includes('src="/js/main.js"'));
+    assert.equal(await (await fetch(`${B}/index.html`)).text(), html);
+    const js = await fetch(`${B}/b/${build}/js/views/expenses.js`);
+    assert.equal(js.status, 200);
+    assert.match(js.headers.get('cache-control'), /max-age=31536000.*immutable/);
+    assert.match(await js.text(), /xp-receipts-field/);
+  } finally { srv.close(); }
+});
+
+test('NEGATIVE: an old release address gets the current file but is not cached; no escaping the folder', async () => {
+  const { app } = createApp({ dbPath: ':memory:' });
+  const srv = app.listen(0);
+  const B = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const old = await fetch(`${B}/b/000000000000/js/main.js`);
+    assert.equal(old.status, 200);
+    assert.equal(old.headers.get('cache-control'), 'no-cache');
+    for (const p of ['/b/x/../../server/app.js', '/b/x/%2e%2e/%2e%2e/server/app.js', '/b/x/%2e%2e/%2e%2e/package.json']) {
+      const r = await fetch(B + p);
+      assert.notEqual(r.status, 200, p);
+    }
+  } finally { srv.close(); }
+});
