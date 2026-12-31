@@ -258,7 +258,7 @@ test.describe('Bulk actions', () => {
 });
 
 test.describe('Richer task form and custom lists', () => {
-  test('new fields save: due time, start date, repeat weekdays, reminder, department (custom), estimate', async ({ page }) => {
+  test('new fields save: start date, repeat weekdays, reminder, department (custom), estimate', async ({ page }) => {
     const id = uid();
     const dept = `Ops ${id}`;
     const api = await apiFor(page);
@@ -269,7 +269,6 @@ test.describe('Richer task form and custom lists', () => {
     const d = drawer(page);
     await d.getByLabel('Task title').fill(`Full form ${id}`);
     await d.getByRole('button', { name: 'Tomorrow' }).click();
-    await d.getByLabel('Due time').fill('14:30');
     await d.getByLabel('Start date').fill(localDate(0));
     await d.getByLabel('Repeat').selectOption('weekdays');
     await d.getByLabel('Reminder').selectOption('1h');
@@ -278,7 +277,42 @@ test.describe('Richer task form and custom lists', () => {
     await d.getByRole('button', { name: 'Create task' }).click();
     await expect.poll(async () => (await api.get(`/tasks?q=Full form ${id}`)).body.length).toBe(1);
     const t = (await api.get(`/tasks?q=Full form ${id}`)).body[0];
-    expect(t).toMatchObject({ due_date: localDate(1), due_time: '14:30', start_date: localDate(0), recurrence: 'weekdays', reminder: '1h', department: dept, estimate_minutes: 90 });
+    expect(t).toMatchObject({ due_date: localDate(1), due_time: null, start_date: localDate(0), recurrence: 'weekdays', reminder: '1h', department: dept, estimate_minutes: 90 });
+  });
+
+  test('Schedule starts with Due date and Start date side by side; no "null" text in the form', async ({ page }) => {
+    const api = await apiFor(page);
+    const t = await createTaskApi(api, { title: `Order ${uid()}`, due_date: localDate(2) });
+    await page.goto(`/#/tasks?task=${t.id}`);
+    const d = drawer(page);
+    const date = d.getByTestId('due-date-field');
+    const start = d.getByLabel('Start date');
+    await expect(date).toContainText('Due date');
+    const [bd, bs] = [await date.boundingBox(), await start.boundingBox()];
+    if (isMobile(page)) expect(bs.y).toBeGreaterThan(bd.y);
+    else { expect(bs.x).toBeGreaterThan(bd.x); expect(Math.abs(bs.y - (bd.y + bd.height - bs.height))).toBeLessThan(6); }
+    // Typing a date keeps the cursor in the field (the section is no longer rebuilt).
+    await d.getByLabel('Due date').fill(localDate(3));
+    await expect(d.getByLabel('Due date')).toBeFocused();
+    await expect(d).not.toContainText(/\bnull\b/);
+  });
+
+  test('NEGATIVE: there is no Due time field; a time saved earlier is kept; no due date locks the reminder', async ({ page }) => {
+    const api = await apiFor(page);
+    const t = await createTaskApi(api, { title: `NoTime ${uid()}`, due_date: localDate(1), due_time: '09:00' });
+    await page.goto(`/#/tasks?task=${t.id}`);
+    const d = drawer(page);
+    await expect(d.getByLabel('Due date')).toHaveValue(localDate(1));
+    await expect(d.getByLabel('Due time')).toHaveCount(0);
+    await expect(d.locator('input[type="time"]')).toHaveCount(0);
+    await d.getByLabel('Priority').selectOption('high');
+    await d.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(async () => (await api.get(`/tasks/${t.id}`)).body.task.priority).toBe('high');
+    expect((await api.get(`/tasks/${t.id}`)).body.task.due_time).toBe('09:00');
+    await d.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(d.getByLabel('Reminder')).toBeDisabled();
+    await expect(d.getByRole('button', { name: 'Clear', exact: true })).toBeHidden();
+    await expect(d).not.toContainText(/\bnull\b/);
   });
 
   test('NEGATIVE: date and dependency rules are enforced by the server', async ({ page }) => {
@@ -347,5 +381,25 @@ test.describe('Notifications', () => {
     const before = (await api.get('/notifications')).body.items.length;
     await createTaskApi(api, { title: `Self ${uid()}`, assignee_id: me.id });
     expect((await api.get('/notifications')).body.items.length).toBe(before);
+  });
+});
+
+test.describe('No stray "null" text', () => {
+  test.use({ storageState: AUTH.admin });
+  test('main pages and the task form never show the word "null"', async ({ page }) => {
+    test.slow();
+    for (const v of ['/home', '/tasks', '/board', '/calendar', '/templates', '/expenses', '/reports', '/settings', '/users', '/trash', '/audit', '/import']) {
+      await gotoView(page, v);
+      await page.waitForTimeout(300);
+      await expect(page.locator('main'), v).not.toContainText(/\bnull\b/);
+    }
+    await page.goto('/#/tasks?task=new');
+    await expect(drawer(page)).not.toContainText(/\bnull\b/);
+  });
+
+  test('NEGATIVE: the guard still catches it: a raw append(null) prints nothing now', async ({ page }) => {
+    await gotoView(page, '/home');
+    const text = await page.evaluate(() => { const d = document.createElement('div'); d.append('a', null, undefined, false, 'b'); d.replaceChildren(...d.childNodes, null); return d.textContent; });
+    expect(text).toBe('ab');
   });
 });

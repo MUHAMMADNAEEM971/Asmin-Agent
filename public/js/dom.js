@@ -1,5 +1,17 @@
 // Tiny DOM helpers. All user text goes through text nodes (never innerHTML) to prevent XSS.
 
+// Native append()/replaceChildren() print a skipped part (null, undefined, false) as text, which
+// showed up as "null" or "nullnull" on screen. Make them skip such parts everywhere, once.
+for (const proto of typeof Element === 'undefined' ? [] : [Element.prototype, DocumentFragment.prototype, Document.prototype]) {
+  for (const name of ['append', 'prepend', 'replaceChildren', 'before', 'after']) {
+    const native = proto[name];
+    if (typeof native !== 'function' || native.__skipsEmpty) continue;
+    const safe = function (...parts) { return native.apply(this, parts.filter((p) => p !== null && p !== undefined && p !== false)); };
+    safe.__skipsEmpty = true;
+    Object.defineProperty(proto, name, { value: safe, writable: true, configurable: true });
+  }
+}
+
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {

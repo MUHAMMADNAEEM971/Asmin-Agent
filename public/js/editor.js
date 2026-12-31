@@ -286,29 +286,25 @@ function createEditor(id, defaults, onNavigate) {
     const setDue = (v) => { values.due_date = v; dueInput.value = v ?? ''; if (!v) values.due_time = null; changed(); refreshSchedule(); };
     const nextMonday = addDays(localDateStr(), ((8 - new Date().getDay()) % 7) || 7);
     const activeUsers = state.users.filter((u) => u.active || u.id === values.assignee_id);
-    const scheduleHost = h('div', { class: 'form-grid full' });
-
+    // Schedule: Due date and Start date, then repeat and reminder. No time of day: people asked for
+    // dates only (times already saved on old tasks are kept, never deleted). Fields are built once
+    // and only their state is refreshed, so typing a date never loses focus.
+    const startInput = h('input', {
+      class: 'input', type: 'date', id: 'f-start', name: 'start_date', value: values.start_date ?? '', disabled: ro,
+      onchange: (e) => { values.start_date = e.target.value || null; setFieldError(e.target, null); changed(); },
+    });
+    const reminderSel = h('select', {
+      class: 'select', id: 'f-reminder', name: 'reminder', disabled: ro,
+      onchange: (e) => { values.reminder = e.target.value; changed(); },
+    }, Object.entries(REMINDER_LABEL).map(([v, l]) => h('option', { value: v, selected: values.reminder === v }, l)));
+    const reminderHint = h('div', { class: 'field-hint' });
+    const clearBtn = ro ? null : h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => setDue(null) }, 'Clear');
     function refreshSchedule() {
       const noDue = !values.due_date;
-      scheduleHost.replaceChildren(
-        h('div', { class: 'field' }, h('label', { for: 'f-due_time' }, 'Due time'),
-          h('input', {
-            class: 'input', type: 'time', id: 'f-due_time', name: 'due_time', value: values.due_time ?? '', disabled: ro || noDue, step: 300,
-            onchange: (e) => { values.due_time = e.target.value || null; changed(); },
-          }),
-          noDue ? h('div', { class: 'field-hint' }, 'Set a due date first.') : null),
-        h('div', { class: 'field' }, h('label', { for: 'f-start' }, 'Start date'),
-          h('input', {
-            class: 'input', type: 'date', id: 'f-start', name: 'start_date', value: values.start_date ?? '', disabled: ro, max: values.due_date ?? undefined,
-            onchange: (e) => { values.start_date = e.target.value || null; setFieldError(e.target, null); changed(); },
-          })),
-        select('recurrence', 'Repeat', Object.keys(RECURRENCE_LABEL), RECURRENCE_LABEL, ro),
-        h('div', { class: 'field' }, h('label', { for: 'f-reminder' }, 'Reminder'),
-          h('select', {
-            class: 'select', id: 'f-reminder', name: 'reminder', disabled: ro || noDue,
-            onchange: (e) => { values.reminder = e.target.value; changed(); },
-          }, Object.entries(REMINDER_LABEL).map(([v, l]) => h('option', { value: v, selected: values.reminder === v }, l))),
-          h('div', { class: 'field-hint' }, noDue ? 'Reminders need a due date.' : 'Shown in the bell for the assignee.')));
+      startInput.max = values.due_date ?? '';
+      reminderSel.disabled = ro || noDue;
+      reminderHint.textContent = noDue ? 'Reminders need a due date.' : 'Shown in the bell for the assignee.';
+      if (clearBtn) clearBtn.hidden = noDue;
     }
     refreshSchedule();
 
@@ -327,15 +323,17 @@ function createEditor(id, defaults, onNavigate) {
           : h('div', { class: 'quick-dates' }, h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => { values.assignee_id = state.me.id; render(); changed(); } }, 'Assign to me'))),
       optionSelect('category', 'Category', ro),
       h('div', { class: 'section-title full form-section' }, h('span', { class: 'label' }, icon('calendar'), 'Schedule')),
-      h('div', { class: 'field full' },
-        h('label', { for: 'f-due' }, 'Due date'), dueInput,
-        ro ? null : h('div', { class: 'quick-dates' },
+      h('div', { class: 'field', 'data-testid': 'due-date-field' }, h('label', { for: 'f-due' }, 'Due date'), dueInput),
+      h('div', { class: 'field' }, h('label', { for: 'f-start' }, 'Start date'), startInput),
+      ro ? null : h('div', { class: 'field full' },
+        h('div', { class: 'quick-dates' },
           h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(localDateStr()) }, 'Today'),
           h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(addDays(localDateStr(), 1)) }, 'Tomorrow'),
           h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(nextMonday) }, 'Next week'),
           h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => setDue(addDays(localDateStr(), 30)) }, 'In a month'),
-          values.due_date ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => setDue(null) }, 'Clear') : null)),
-      scheduleHost,
+          clearBtn)),
+      select('recurrence', 'Repeat', Object.keys(RECURRENCE_LABEL), RECURRENCE_LABEL, ro),
+      h('div', { class: 'field' }, h('label', { for: 'f-reminder' }, 'Reminder'), reminderSel, reminderHint),
       h('div', { class: 'section-title full form-section' }, h('span', { class: 'label' }, icon('building'), 'Where & effort')),
       optionSelect('department', 'Department', ro),
       optionSelect('location', 'Location', ro),
