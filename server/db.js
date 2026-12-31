@@ -19,18 +19,18 @@ export function resolveDbPath(value, appRoot) {
 /**
  * Where the database lives when the server starts.
  * - DB_PATH set: use it.
- * - Running on a host (the host gives us PORT) and DB_PATH missing: keep the data in the home folder,
- *   ~/asmin-data/asmin.db. Hosts like Hostinger rebuild the app folder on every deploy, so a database
- *   inside it would be wiped by each update. This happened once on the live site when DB_PATH was not
- *   passed to the app.
- * - Locally (no PORT): the app's own data/ folder.
+ * - DB_PATH missing: always the home folder, ~/asmin-data/asmin.db, outside the app. Hosts like
+ *   Hostinger rebuild the app folder on every deploy, so a database inside it is wiped by updates.
+ *   This used to depend on the host passing PORT; Hostinger's LiteSpeed runner does not have to, so
+ *   the data ended up in the app folder and the first-admin setup page came back (see storage.js).
+ * - Only if the home folder is unknown or inside the app: the app's own data/ folder (not safe).
  * Returns { dbPath, persistent, note }.
  */
 export function chooseDbPath({ env = process.env, appRoot, home = os.homedir() }) {
   const set = resolveDbPath(env.DB_PATH, appRoot);
   const inside = (p) => { const r = path.relative(path.resolve(appRoot), path.resolve(p)); return !r.startsWith('..') && !path.isAbsolute(r); };
   if (set) return { dbPath: set, persistent: set === ':memory:' ? false : !inside(set), note: 'from DB_PATH' };
-  if (env.PORT && home && !inside(home)) {
+  if (home && !inside(home)) {
     return { dbPath: path.join(home, 'asmin-data', 'asmin.db'), persistent: true, note: 'DB_PATH not set; using the home folder so updates keep the data' };
   }
   return { dbPath: undefined, persistent: false, note: 'default data/ folder inside the app' };
@@ -327,7 +327,7 @@ function migrate(db, dbPath) {
   // A v2+ database moving to a newer version: keep a copy first (the v1 path below makes its own).
   // Note: the new tables above are created (empty) before this copy; that is harmless, the copy
   // still holds every row of the old version.
-  if (cols.includes('due_time') && version < SCHEMA_VERSION && dbPath !== ':memory:' && db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n > 0) {
+  if (cols.includes('due_time') && version < SCHEMA_VERSION && dbPath !== ':memory:' && db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) {
     const backup = `${dbPath}.before-v${SCHEMA_VERSION}-${Date.now()}.bak`;
     db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
     console.log(`Database upgraded; a backup of the old version was saved to ${backup}`);

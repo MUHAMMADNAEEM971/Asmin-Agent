@@ -961,3 +961,8 @@ a.file-name:hover { color: var(--brand); text-decoration: underline; }
 }
 .xp-form .xp-receipts-field .xp-section { margin: 0; padding: 12px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .xp-form .xp-receipts-field .file-list > li.file-empty { background: var(--surface); }
+.btn-wrap { white-space: normal; text-align: left; height: auto; }
+@media (max-width: 480px) {
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .kv dd { margin-bottom: 8px; }
+}

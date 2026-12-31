@@ -149,6 +149,12 @@ test.describe('Settings: install and data storage', () => {
     await page.goto('/#/settings');
     await expect(page.getByTestId('install-section')).toContainText('Install the app');
     await expect(page.getByTestId('storage-section')).toContainText('Data storage');
+    await expect(page.getByTestId('storage-data-id')).toHaveText(/^[0-9a-f]{12}$|^—$/);
+    await expect(page.getByTestId('download-db-backup')).toHaveAttribute('href', '/api/system/backup');
+    const res = await page.request.get('/api/system/backup');
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-disposition']).toMatch(/opsly-backup-\d{4}-\d{2}-\d{2}\.db/);
+    expect((await res.body()).subarray(0, 15).toString()).toBe('SQLite format 3');
     await ctx.close();
   });
 
@@ -158,6 +164,8 @@ test.describe('Settings: install and data storage', () => {
     await page.goto('/#/settings');
     await expect(page.getByTestId('install-section')).toBeVisible();
     await expect(page.getByTestId('storage-section')).toHaveCount(0);
+    await expect(page.getByTestId('download-db-backup')).toHaveCount(0);
+    expect((await page.request.get('/api/system/backup')).status()).toBe(403);
     expect((await (await apiFor(page)).get('/system/storage')).status).toBe(403);
     await ctx.close();
   });

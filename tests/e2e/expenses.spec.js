@@ -199,6 +199,7 @@ test.describe('Expenses', () => {
     const jpg = saved.find((r) => r.filename === 'IMG_2041.jpg');
     expect(jpg.mime).toBe('image/jpeg');
     expect(jpg.size).toBeLessThan(big.length);
+    await expect(editor(page)).toHaveCount(0); // the list redraws after saving; click the new row then
     await page.locator('.xp-row').filter({ hasText: details }).click();
     await expect(editor(page).getByTestId('xp-receipts')).toContainText('IMG_2041.jpg');
   });

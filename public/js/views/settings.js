@@ -228,8 +228,11 @@ function storageSection() {
         h('dt', {}, 'Server starts with this data'), h('dd', { 'data-testid': 'storage-restarts' }, String(s.restarts || '—')),
         h('dt', {}, 'First started'), h('dd', {}, when(s.firstStart)),
         h('dt', {}, 'Last started'), h('dd', {}, when(s.lastStart)),
+        h('dt', {}, 'Data ID'), h('dd', { 'data-testid': 'storage-data-id' }, s.dataId ?? '—'),
+        h('dt', {}, 'Daily backups'), h('dd', { 'data-testid': 'storage-backups' }, s.backups?.length ? `${s.backups.length} kept, newest ${s.backups[0].name.slice(6, 16)}` : 'none yet'),
         h('dt', {}, 'Version'), h('dd', {}, s.build)),
-      h('p', { class: 'muted small', style: 'margin:0' }, '"Server starts" goes up by one after each update or restart. If it falls back to 1, the update replaced the data.'));
+      h('a', { class: 'btn btn-outline btn-wrap', href: '/api/system/backup', download: '', 'data-testid': 'download-db-backup' }, icon('download'), 'Download full database backup'),
+      h('p', { class: 'muted small', style: 'margin:0' }, '"Data ID" never changes for the same database, and "Server starts" goes up after each update or restart. A backup is saved in the backups folder next to the database every day.'));
   }).catch((err) => sec.replaceChildren(h('h2', {}, 'Data storage'), h('p', { class: 'field-error' }, err.message)));
   return sec;
 }

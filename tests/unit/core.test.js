@@ -180,7 +180,7 @@ test('chooseDbPath: on a host the data stays outside the app folder, even withou
   const inApp = chooseDbPath({ env: { PORT: '3000', DB_PATH: 'data/asmin.db' }, appRoot, home });
   assert.equal(inApp.dbPath, '/home/u1/domains/site/hbuilds/app/data/asmin.db');
   assert.equal(inApp.persistent, false);
-  assert.equal(chooseDbPath({ env: {}, appRoot, home }).dbPath, undefined);
+  assert.equal(chooseDbPath({ env: {}, appRoot, home }).dbPath, '/home/u1/asmin-data/asmin.db'); // no PORT (LiteSpeed): still safe
   // A home folder inside the app folder is never used as the safe place.
   assert.equal(chooseDbPath({ env: { PORT: '3000' }, appRoot, home: appRoot }).dbPath, undefined);
 });

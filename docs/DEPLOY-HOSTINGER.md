@@ -127,3 +127,17 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 ## Why updates now show up without clearing the cache
 
 Hostinger's web server serves `.js` and `.css` files straight from disk with "keep for 7 days", which ignores the app's own headers. So after an update, browsers kept the old code. The page now comes from the app (never cached) and loads its files from `/b/<build>/…`, a new address for every release. Old addresses still work but aren't cached.
+
+## The "Set up Opsly appears again" bug: root cause and fix (2026-12-31)
+
+**Cause.** Opsly only moved its database out of the app folder when the host passed a `PORT` setting. Hostinger runs Node apps behind LiteSpeed's runner, which does not have to set `PORT`. So whenever `DB_PATH` did not reach the app, the database was created in `data/` **inside the app folder**, which Hostinger replaces on deploys. After such a deploy the app found zero accounts and showed the first-admin setup page. A test (`tests/unit/persistence.test.js`) reproduces this with the old code: first admin created, redeploy into a new build folder, `needsSetup = true`.
+
+**Fix.**
+- The database is always kept at `~/asmin-data/asmin.db` (or `DB_PATH`), whether or not `PORT` is set.
+- On start, if that file has no accounts, Opsly looks for the newest Opsly database left inside this app folder or an older build folder next to it, and copies it in, with its attachments. The original is never changed or deleted. An empty database found in the safe place is renamed `asmin.db.empty-<time>.bak`, never deleted.
+- A backup copy is saved every day in `~/asmin-data/backups/` (newest 14 kept), and before any database upgrade once accounts exist.
+- Settings → Data storage (admins) has **Download full database backup**: one `.db` file with accounts, tasks, expenses, settings and history.
+- `/api/version` shows a public `data.id` (a random name for the database, no paths or secrets), the number of starts, and whether storage is safe. After a deploy the `id` must be unchanged.
+
+**To restore a backup:** stop the app in hPanel, put the `.db` file at `~/asmin-data/asmin.db` with the File Manager (rename the current file first, don't delete it), and start the app again.
+

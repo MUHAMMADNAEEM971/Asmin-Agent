@@ -158,3 +158,46 @@ test('NEGATIVE: an old release address gets the current file but is not cached; 
     }
   } finally { srv.close(); }
 });
+
+test('database backup: admins download a complete, openable copy; /api/version shows a stable data id', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-dl-'));
+  const file = path.join(dir, 'asmin.db');
+  const db0 = openDb(file); recordBoot(db0); db0.close();
+  const { app } = createApp({ dbPath: file, storageInfo: { persistent: true } });
+  const srv = app.listen(0);
+  const B = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const r = await fetch(`${B}/api/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ann Admin', email: 'boss@x.io', password: PW }) });
+    const cookie = r.headers.get('set-cookie').split(';')[0];
+    const v = await (await fetch(`${B}/api/version`)).json();
+    assert.match(v.data.id, /^[0-9a-f]{12}$/);
+    assert.equal(v.data.safe, true);
+    assert.equal(JSON.stringify(v).includes(dir), false, 'no paths in the public answer');
+    const dl = await fetch(`${B}/api/system/backup`, { headers: { cookie } });
+    assert.equal(dl.status, 200);
+    assert.match(dl.headers.get('content-disposition'), /opsly-backup-\d{4}-\d{2}-\d{2}\.db/);
+    const out = path.join(dir, 'downloaded.db');
+    fs.writeFileSync(out, Buffer.from(await dl.arrayBuffer()));
+    const copy = openDb(out);
+    assert.equal(copy.prepare('SELECT email FROM users').get().email, 'boss@x.io');
+    assert.equal(copy.prepare("SELECT value FROM settings WHERE key='data_id'").get().value, v.data.id);
+    assert.ok(copy.prepare("SELECT 1 FROM audit_log WHERE action='backup.downloaded'").get() === undefined, 'the copy is taken before its own audit entry');
+    copy.close();
+  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('NEGATIVE: members and signed-out visitors cannot download the database', async () => {
+  const { app } = createApp({ dbPath: ':memory:' });
+  const srv = app.listen(0);
+  const B = `http://127.0.0.1:${srv.address().port}`;
+  const post = (u, body, cookie = '', csrf = '') => fetch(B + u, { method: 'POST', headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf }, body: JSON.stringify(body) });
+  try {
+    const a = await post('/api/setup', { name: 'Ann Admin', email: 'boss@x.io', password: PW });
+    const ac = a.headers.get('set-cookie').split(';')[0]; const { csrf } = await a.json();
+    assert.equal((await post('/api/users', { name: 'Mo Member', email: 'mo@x.io', password: 'Green9Valley11', role: 'member' }, ac, csrf)).status, 201);
+    const m = await post('/api/auth/login', { email: 'mo@x.io', password: 'Green9Valley11' });
+    const mc = m.headers.get('set-cookie').split(';')[0];
+    assert.equal((await fetch(`${B}/api/system/backup`, { headers: { cookie: mc } })).status, 403);
+    assert.equal((await fetch(`${B}/api/system/backup`)).status, 401);
+  } finally { srv.close(); }
+});
