@@ -180,3 +180,28 @@ test('daily backups: one per day, only once there are accounts, newest 14 kept',
     db.close();
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('rescue prefers a database with real work over a newer one holding only a fresh admin', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-rank-'));
+  try {
+    const builds = path.join(root, 'hbuilds');
+    const mkApp = (n) => { const d = path.join(builds, n); fs.mkdirSync(path.join(d, 'data'), { recursive: true }); fs.writeFileSync(path.join(d, 'package.json'), '{"name":"opsly"}'); return d; };
+    const older = mkApp('older'); const newer = mkApp('newer'); const cur = mkApp('cur');
+    const a = openDb(path.join(older, 'data', 'asmin.db'));
+    a.prepare('INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?,?,?,?,?)').run('real@x.io', 'R', 'x', 'admin', 1);
+    a.prepare('INSERT INTO tasks (title, created_by, created_at, updated_at) VALUES (?,?,?,?)').run('Real work', 1, 1, 1);
+    a.close();
+    const b = openDb(path.join(newer, 'data', 'asmin.db'));
+    b.prepare('INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?,?,?,?,?)').run('fresh@x.io', 'F', 'x', 'admin', 2);
+    b.close();
+    fs.utimesSync(path.join(older, 'data', 'asmin.db'), new Date(1000), new Date(1000)); // older file
+    const target = path.join(root, 'home', 'asmin-data', 'asmin.db');
+    const r = rescueDatabase({ target, appRoot: cur, log: () => {} });
+    assert.equal(r.action, 'recovered');
+    assert.equal(r.from, path.join(older, 'data', 'asmin.db'));
+    // NEGATIVE: with no real work anywhere, the newest one wins.
+    const t2 = path.join(root, 'home2', 'asmin-data', 'asmin.db');
+    fs.rmSync(path.join(older, 'data'), { recursive: true });
+    assert.equal(rescueDatabase({ target: t2, appRoot: cur, log: () => {} }).from, path.join(newer, 'data', 'asmin.db'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

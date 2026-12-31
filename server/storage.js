@@ -85,7 +85,9 @@ export function rescueDatabase({ target, appRoot, log = console.log, now = Date.
     .filter((f) => f !== resolvedTarget)
     .map(inspectDatabase)
     .filter(Boolean);
-  const usable = candidates.filter((c) => c.users > 0).sort((a, b) => b.lastChange - a.lastChange);
+  // Real work beats a database that only holds a just-created admin (made after a reset), then newest.
+  const real = (c) => (c.tasks + c.expenses > 0 || c.users > 1 ? 1 : 0);
+  const usable = candidates.filter((c) => c.users > 0).sort((a, b) => real(b) - real(a) || b.lastChange - a.lastChange);
   for (const c of candidates) if (c !== usable[0]) cleanup(c);
   const best = usable[0];
   if (!best) return { action: current ? 'empty' : 'new', looked: candidates.length };
