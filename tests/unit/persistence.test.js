@@ -8,7 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { chooseDbPath, openDb } from '../../server/db.js';
-import { rescueDatabase, findAppFolderDatabases, startDailyBackups, listBackups } from '../../server/storage.js';
+import { rescueDatabase, inspectDatabase, findAppFolderDatabases, startDailyBackups, listBackups } from '../../server/storage.js';
 import { hashPassword } from '../../server/security.js';
 
 const repo = path.join(import.meta.dirname, '..', '..');
@@ -204,4 +204,21 @@ test('rescue prefers a database with real work over a newer one holding only a f
     fs.rmSync(path.join(older, 'data'), { recursive: true });
     assert.equal(rescueDatabase({ target: t2, appRoot: cur, log: () => {} }).from, path.join(newer, 'data', 'asmin.db'));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('inspectDatabase counts expenses as real work (and an empty file as none)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-insp-'));
+  const file = path.join(dir, 'a.db');
+  const db = openDb(file);
+  db.prepare('INSERT INTO cash_funds (name, created_at) VALUES (?, ?)').run('Main', 1);
+  db.prepare("INSERT INTO expenses (fund_id, kind, date, details, amount, created_at, updated_at) VALUES (1, 'expense', '2026-01-01', 'Tea', 500, 1, 1)").run();
+  db.close();
+  const info = inspectDatabase(file);
+  assert.equal(info.expenses, 1);
+  assert.equal(info.tasks, 0);
+  fs.rmSync(info.dir, { recursive: true, force: true });
+  const empty = openDb(path.join(dir, 'b.db')); empty.close();
+  const none = inspectDatabase(path.join(dir, 'b.db'));
+  assert.equal(none.expenses, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

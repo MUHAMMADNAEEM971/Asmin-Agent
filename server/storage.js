@@ -34,7 +34,7 @@ export function inspectDatabase(file) {
       const has = (t) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t));
       const count = (t) => (has(t) ? db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n : 0);
       const mtime = Math.max(...[file, `${file}-wal`].filter((f) => fs.existsSync(f)).map((f) => fs.statSync(f).mtimeMs));
-      return { file, users: count('users'), tasks: count('tasks'), expenses: count('expense_entries'), lastChange: mtime, copy, dir };
+      return { file, users: count('users'), tasks: count('tasks'), expenses: count('expenses'), lastChange: mtime, copy, dir };
     } finally { db.close(); }
   } catch (err) {
     fs.rmSync(dir, { recursive: true, force: true });

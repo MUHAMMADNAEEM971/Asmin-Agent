@@ -8,6 +8,7 @@ import { get } from '../api.js';
 import { state, store, isAdmin, isManager } from '../state.js';
 import { taskRow, emptyState, loading } from '../components.js';
 import { isStandalone } from '../install.js';
+import { openAsset } from './assets.js';
 
 const LIMIT = 200; // rows fetched for the sections; the counts above come from the server and stay exact
 const SHOW = 5;
@@ -42,10 +43,11 @@ const SECTIONS = [
 async function draw(el, ctx) {
   const today = localDateStr();
   const view = store.get('homeView', 'mine') === 'delegated' ? 'delegated' : 'mine';
-  const [stats, tasks, inbox] = await Promise.all([
+  const [stats, tasks, inbox, mine] = await Promise.all([
     get(`/stats?today=${today}`),
     get(`/tasks?${view === 'mine' ? 'assignee=me' : 'creator=me'}&open=1&sort=smart&limit=${LIMIT}&today=${today}`),
     state.me.role === 'member' ? null : get('/approvals?view=waiting').catch(() => null),
+    get('/me/employee').catch(() => null),
   ]);
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -67,6 +69,7 @@ async function draw(el, ctx) {
   const main = h('section', { class: 'home-main', 'aria-label': 'My work' }, myWork(tasks, view, stats, today, ctx, el));
   const side = h('aside', { class: 'home-side' },
     inbox?.items?.length ? approvalsCard(inbox, ctx) : null,
+    mine?.assets?.length ? equipmentCard(mine.assets) : null,
     setupCard(stats, ctx),
     isManager() ? teamCard(stats, ctx) : null);
   // Approvals need action: in one column (phones, tablets) CSS moves them above the task list.
@@ -112,6 +115,16 @@ function myWork(tasks, view, stats, today, ctx, el) {
   });
   return [headRow, h('div', { class: 'home-sections' }, sections),
     tasks.length >= LIMIT ? h('p', { class: 'muted small' }, `Showing the first ${LIMIT}. Open All tasks to see everything.`) : null];
+}
+
+// Company equipment this person holds (from their employee profile, when an admin linked one).
+function equipmentCard(assets) {
+  return h('section', { class: 'card card-pad', 'data-testid': 'my-equipment' },
+    h('div', { class: 'section-title' }, h('h2', {}, icon('laptop'), ` Equipment with you (${assets.length})`)),
+    h('ul', { class: 'rec-list' }, assets.map((a) => h('li', {},
+      h('button', { class: 'link-like', type: 'button', onclick: () => openAsset(a.id) }, h('code', {}, a.asset_tag), ` ${a.name}`),
+      a.serial_number ? h('span', { class: 'muted small' }, `S/N ${a.serial_number}`) : null))),
+    h('p', { class: 'muted small' }, 'Something missing or wrong? Tell your admin.'));
 }
 
 function approvalsCard(inbox, ctx) {

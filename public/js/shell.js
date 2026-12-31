@@ -15,6 +15,9 @@ export const NAV = [
   { path: '/import', label: 'Import & export', icon: 'upload' },
   { path: '/expenses', label: 'Expenses', icon: 'wallet', expenses: true }, // shown to anyone with view or edit access
   { path: '/reports', label: 'Reports', icon: 'chart', manager: true },
+  { section: 'Office' },
+  { path: '/employees', label: 'Employees', icon: 'idcard', manager: true },
+  { path: '/assets', label: 'Assets', icon: 'laptop', manager: true },
   { section: 'Admin' },
   { path: '/trash', label: 'Trash', icon: 'trash' },
   { path: '/users', label: 'People', icon: 'users', admin: true },

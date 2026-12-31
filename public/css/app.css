@@ -966,3 +966,43 @@ a.file-name:hover { color: var(--brand); text-decoration: underline; }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .kv dd { margin-bottom: 8px; }
 }
+
+/* ---------- record pages: Employees, Assets ---------- */
+.rec-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.rec-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); text-align: left; font: inherit; color: inherit; }
+button.rec-stat { cursor: pointer; }
+button.rec-stat:hover { border-color: var(--brand); }
+.rec-stat .num { font-size: 1.35rem; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.rec-stat .lbl { font-size: .8rem; color: var(--text-3); }
+.rec-row { cursor: pointer; }
+.rec-row:hover td, .rec-row:focus-visible td { background: var(--surface-2); }
+.rec-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.rec-name b { display: block; }
+.rec-status { white-space: nowrap; }
+.st-active, .as-available { background: var(--accent); color: var(--accent-ink); }
+.st-probation, .st-on_leave, .as-assigned { background: var(--brand-soft); color: var(--brand); }
+.st-resigned, .st-terminated, .as-retired { background: var(--surface-2); color: var(--text-3); }
+.as-repair, .as-damaged { background: var(--surface-2); color: var(--text); border: 1px dashed var(--text-3); }
+.warn-text { color: var(--accent-text); font-weight: 600; }
+.modal.modal-wide { width: min(860px, calc(100vw - 24px)); }
+.rec-detail { min-height: 260px; }
+.rec-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rec-head code { font-size: .9rem; }
+.rec-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.rec-kv { margin-top: 4px; }
+.rec-sub { font-size: .95rem; margin: 16px 0 6px; }
+.rec-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rec-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.rec-list li > span:first-child, .rec-list li > a:first-child, .rec-list li > button:first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.rec-list li:last-child { border-bottom: 0; }
+.rec-check .checklist li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: space-between; }
+.rec-check .inline-add { margin-top: 8px; }
+.rec-report { max-height: 60vh; overflow: auto; }
+.rec-report .table td, .rec-report .table th { white-space: nowrap; }
+.link-like { background: none; border: 0; padding: 0; font: inherit; color: var(--brand); cursor: pointer; text-align: left; }
+.link-like:hover { text-decoration: underline; }
+.form-grid.one { grid-template-columns: 1fr; }
+@media (max-width: 640px) {
+  .rec-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rec-actions .btn { flex: 1 1 auto; }
+}

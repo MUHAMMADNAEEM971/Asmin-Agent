@@ -320,7 +320,8 @@ export function openDb(dbPath) {
 // Version 4 adds the expenses tables (created above with CREATE TABLE IF NOT EXISTS).
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
-export const SCHEMA_VERSION = 7;
+// Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
+export const SCHEMA_VERSION = 8;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -361,9 +362,158 @@ function migrate(db, dbPath) {
   addColumns(db, 'users', { expense_access: "TEXT CHECK (expense_access IS NULL OR expense_access IN ('none','view','edit'))" });
   // Version 7: long "Keep me signed in" sessions.
   addColumns(db, 'sessions', { remember: 'INTEGER NOT NULL DEFAULT 0' });
+  // Version 8: employees and assets (new tables only).
+  db.exec(PEOPLE_AND_ASSETS);
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
+
+export const EMPLOYEE_STATUSES = ['active', 'probation', 'on_leave', 'resigned', 'terminated'];
+export const ASSET_STATUSES = ['available', 'assigned', 'repair', 'damaged', 'retired'];
+export const ASSET_CONDITIONS = ['new', 'good', 'fair', 'poor', 'damaged'];
+const PEOPLE_AND_ASSETS = `
+  CREATE TABLE IF NOT EXISTS employees (
+    id              INTEGER PRIMARY KEY,
+    emp_code        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name            TEXT NOT NULL,
+    email           TEXT NOT NULL DEFAULT '',
+    phone           TEXT NOT NULL DEFAULT '',
+    department      TEXT NOT NULL DEFAULT '',
+    designation     TEXT NOT NULL DEFAULT '',
+    joining_date    TEXT,
+    leaving_date    TEXT,
+    status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN (${list(EMPLOYEE_STATUSES)})),
+    user_id         INTEGER UNIQUE REFERENCES users(id),
+    emergency_contact TEXT NOT NULL DEFAULT '',
+    address         TEXT NOT NULL DEFAULT '',
+    notes           TEXT NOT NULL DEFAULT '',
+    version         INTEGER NOT NULL DEFAULT 1,
+    created_by      INTEGER REFERENCES users(id),
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    deleted_by      INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_employees_status ON employees(status);
+  CREATE TABLE IF NOT EXISTS employee_checklist (
+    id          INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    kind        TEXT NOT NULL CHECK (kind IN ('onboarding','offboarding')),
+    label       TEXT NOT NULL,
+    position    INTEGER NOT NULL DEFAULT 0,
+    done_at     INTEGER,
+    done_by     INTEGER REFERENCES users(id),
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_emp_checklist ON employee_checklist(employee_id);
+  CREATE TABLE IF NOT EXISTS employee_files (
+    id          INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    user_id     INTEGER REFERENCES users(id),
+    label       TEXT NOT NULL DEFAULT '',
+    filename    TEXT NOT NULL,
+    mime        TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    storage_key TEXT NOT NULL UNIQUE,
+    sha256      TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    deleted_at  INTEGER,
+    deleted_by  INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS employee_history (
+    id          INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL,
+    user_id     INTEGER,
+    action      TEXT NOT NULL,
+    changes     TEXT NOT NULL DEFAULT '{}',
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_emp_history ON employee_history(employee_id);
+  CREATE TRIGGER IF NOT EXISTS employee_history_no_update BEFORE UPDATE ON employee_history
+    BEGIN SELECT RAISE(ABORT, 'employee history is append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS employee_history_no_delete BEFORE DELETE ON employee_history
+    BEGIN SELECT RAISE(ABORT, 'employee history is append-only'); END;
+
+  CREATE TABLE IF NOT EXISTS assets (
+    id               INTEGER PRIMARY KEY,
+    asset_tag        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name             TEXT NOT NULL,
+    category         TEXT NOT NULL,
+    brand            TEXT NOT NULL DEFAULT '',
+    model            TEXT NOT NULL DEFAULT '',
+    serial_number    TEXT NOT NULL DEFAULT '',
+    purchase_date    TEXT,
+    purchase_price   INTEGER,
+    vendor           TEXT NOT NULL DEFAULT '',
+    invoice_no       TEXT NOT NULL DEFAULT '',
+    warranty_until   TEXT,
+    condition        TEXT NOT NULL DEFAULT 'good' CHECK (condition IN (${list(ASSET_CONDITIONS)})),
+    status           TEXT NOT NULL DEFAULT 'available' CHECK (status IN (${list(ASSET_STATUSES)})),
+    employee_id      INTEGER REFERENCES employees(id),
+    location         TEXT NOT NULL DEFAULT '',
+    notes            TEXT NOT NULL DEFAULT '',
+    version          INTEGER NOT NULL DEFAULT 1,
+    created_by       INTEGER REFERENCES users(id),
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL,
+    deleted_at       INTEGER,
+    deleted_by       INTEGER,
+    CHECK ((status = 'assigned') = (employee_id IS NOT NULL))
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_assets_serial ON assets(serial_number COLLATE NOCASE) WHERE serial_number <> '' AND deleted_at IS NULL;
+  CREATE INDEX IF NOT EXISTS idx_assets_employee ON assets(employee_id);
+  CREATE INDEX IF NOT EXISTS idx_assets_status ON assets(status);
+  CREATE TABLE IF NOT EXISTS asset_assignments (
+    id             INTEGER PRIMARY KEY,
+    asset_id       INTEGER NOT NULL REFERENCES assets(id),
+    employee_id    INTEGER NOT NULL REFERENCES employees(id),
+    assigned_on    TEXT NOT NULL,
+    returned_on    TEXT,
+    condition_out  TEXT,
+    condition_in   TEXT,
+    note_out       TEXT NOT NULL DEFAULT '',
+    note_in        TEXT NOT NULL DEFAULT '',
+    assigned_by    INTEGER REFERENCES users(id),
+    returned_by    INTEGER REFERENCES users(id),
+    created_at     INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_asg_asset ON asset_assignments(asset_id);
+  CREATE INDEX IF NOT EXISTS idx_asg_employee ON asset_assignments(employee_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_asg_open ON asset_assignments(asset_id) WHERE returned_on IS NULL;
+  CREATE TRIGGER IF NOT EXISTS asset_assignments_no_delete BEFORE DELETE ON asset_assignments
+    BEGIN SELECT RAISE(ABORT, 'asset assignment history is kept'); END;
+  CREATE TABLE IF NOT EXISTS asset_maintenance (
+    id           INTEGER PRIMARY KEY,
+    asset_id     INTEGER NOT NULL REFERENCES assets(id),
+    kind         TEXT NOT NULL CHECK (kind IN ('repair','service','upgrade','inspection')),
+    description  TEXT NOT NULL,
+    vendor       TEXT NOT NULL DEFAULT '',
+    cost         INTEGER,
+    opened_on    TEXT NOT NULL,
+    closed_on    TEXT,
+    result       TEXT NOT NULL DEFAULT '',
+    status_before TEXT,
+    created_by   INTEGER REFERENCES users(id),
+    closed_by    INTEGER REFERENCES users(id),
+    created_at   INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_maint_asset ON asset_maintenance(asset_id);
+  CREATE TRIGGER IF NOT EXISTS asset_maintenance_no_delete BEFORE DELETE ON asset_maintenance
+    BEGIN SELECT RAISE(ABORT, 'maintenance records are kept'); END;
+  CREATE TABLE IF NOT EXISTS asset_history (
+    id         INTEGER PRIMARY KEY,
+    asset_id   INTEGER NOT NULL,
+    user_id    INTEGER,
+    action     TEXT NOT NULL,
+    changes    TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_asset_history ON asset_history(asset_id);
+  CREATE TRIGGER IF NOT EXISTS asset_history_no_update BEFORE UPDATE ON asset_history
+    BEGIN SELECT RAISE(ABORT, 'asset history is append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS asset_history_no_delete BEFORE DELETE ON asset_history
+    BEGIN SELECT RAISE(ABORT, 'asset history is append-only'); END;
+`;
 
 function addColumns(db, table, columns) {
   const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
