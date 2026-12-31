@@ -99,7 +99,8 @@ function groupedSvg({ items, series, xLabel, title, format, tick, caption, W }) 
     svg.append(
       s('path', { d: barPath(gx, y(a), bw, T + plotH - y(a)), class: 'mark-1' }),
       s('path', { d: barPath(gx + bw + 2, y(b), bw, T + plotH - y(b)), class: 'mark-2' }));
-    if (i % every === 0 || i === items.length - 1) svg.append(s('text', { x: L + i * group + group / 2, y: H - 8, class: 'tick', 'text-anchor': 'middle' }, xLabel(it)));
+    // Count from the newest period backwards, so the latest is always labelled and spacing stays even.
+    if ((items.length - 1 - i) % every === 0) svg.append(s('text', { x: L + i * group + group / 2, y: H - 8, class: 'tick', 'text-anchor': 'middle' }, xLabel(it)));
     // Hit target: the whole column, taller and wider than the bars.
     const lines = [title(it), ...series.map((sr) => `${sr.label}: ${format(it[sr.key])}`)];
     const hit = s('rect', { x: L + i * group, y: T, width: group, height: plotH, class: 'hit', tabindex: 0, role: 'img', 'aria-label': lines.join(', ') });

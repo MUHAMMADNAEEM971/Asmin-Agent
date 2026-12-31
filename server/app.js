@@ -26,6 +26,7 @@ import { mountAccessRequests } from './routes/accessRequests.js';
 import { mountSystem } from './routes/system.js';
 import { mountEmployees } from './routes/employees.js';
 import { mountAssets } from './routes/assets.js';
+import { mountDashboard } from './routes/dashboard.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -827,6 +828,7 @@ export function createApp({
   mountExpenses(app, { db, dir: attachmentsDir, audit, wrap, awrap, requireAuth, requireRole, tx, now });
   mountEmployees(app, { db, dir: attachmentsDir, audit, wrap: awrap, requireAuth, tx, now });
   mountAssets(app, { db, audit, wrap: awrap, requireAuth, tx, now });
+  mountDashboard(app, { db, wrap, requireAuth, requireRole, now });
 
   // ---------- audit log ----------
   app.get('/api/audit', requireAuth, requireRole('admin'), wrap((req, res) => {

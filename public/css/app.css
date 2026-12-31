@@ -1006,3 +1006,22 @@ button.rec-stat:hover { border-color: var(--brand); }
   .rec-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rec-actions .btn { flex: 1 1 auto; }
 }
+
+/* ---------- dashboard ---------- */
+.dash-tiles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-bottom: 16px; }
+.dash-stat { font: inherit; text-align: left; cursor: pointer; }
+.dash-stat .num { font-size: 1.6rem; overflow-wrap: anywhere; }
+.dash-stat:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.dash-attention, .dash-clear { margin-bottom: 16px; }
+.dash-attention h2 { display: flex; gap: 8px; align-items: center; font-size: 1rem; margin: 0 0 6px; }
+.dash-clear { display: flex; gap: 8px; align-items: center; color: var(--text-2); }
+.dash-clear svg.icon { color: var(--accent-text); }
+.dash-list { list-style: none; margin: 0; padding: 0; }
+.dash-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.dash-list li:last-child { border-bottom: 0; }
+.dash-list .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.dash-attention .dash-list li { flex-wrap: nowrap; justify-content: space-between; }
+.dash-attention .dash-list li > button { flex: 1 1 auto; min-width: 0; }
+.dash-attention .dash-list li > svg.icon { color: var(--text-3); }
+.dash-when { flex: 0 0 92px; font-size: .85rem; font-weight: 600; color: var(--text-2); }
+@media (max-width: 480px) { .dash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dash-stat .num { font-size: 1.3rem; } }
