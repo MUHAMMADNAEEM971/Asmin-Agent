@@ -3,6 +3,8 @@ import { h, icon } from './dom.js';
 import { get, post } from './api.js';
 import { toast, setFieldError, field } from './ui.js';
 
+const touch = () => window.matchMedia?.('(pointer: coarse)').matches;
+
 const codeInput = (name = 'code') => h('input', {
   class: 'input code-input', name, id: `f-${name}`, inputmode: 'numeric', autocomplete: 'one-time-code',
   maxlength: 6, pattern: '[0-9]*', placeholder: '123456', 'aria-describedby': `f-${name}-hint`,
@@ -125,29 +127,42 @@ export function setupWizard({ onDone, onCancel, forced = false }) {
     pw.focus();
   }
 
-  function stepScan({ secret, qr }) {
+  function stepScan({ secret, qr, otpauth }) {
     mark(1);
     const input = codeInput('setup-code');
     const go = h('button', { class: 'btn btn-primary', type: 'submit', 'data-testid': 'twofa-enable' }, 'Turn on');
     const grouped = secret.match(/.{1,4}/g).join(' ');
+    const clockTip = h('p', { class: 'banner banner-accent small', hidden: true, 'data-testid': 'twofa-clock-tip' },
+      'Code refused? On your phone, turn on Settings → Date & time → "Set automatically", then try the newest code.');
     body.replaceChildren(h('form', {
       novalidate: true,
       onsubmit: async (e) => {
         e.preventDefault();
         if (!/^\d{6}$/.test(input.value.trim())) { setFieldError(input, 'Type the 6 digits from your app.'); input.focus(); return; }
         go.disabled = true;
-        try { const r = await post('/auth/2fa/enable', { code: input.value.trim() }); stepCodes(r.backupCodes); } catch (err) { go.disabled = false; setFieldError(input, err.message); input.value = ''; input.focus(); }
+        try { const r = await post('/auth/2fa/enable', { code: input.value.trim() }); stepCodes(r.backupCodes); } catch (err) {
+          go.disabled = false; setFieldError(input, err.message); input.value = ''; input.focus();
+          clockTip.hidden = false; // the usual cause of a refused code is a phone clock set by hand
+        }
       },
     },
     h('div', { class: 'twofa-scan' },
       h('img', { src: qr, alt: 'QR code to add Opsly to your authenticator app', class: 'qr', width: 180, height: 180 }),
       h('div', {},
-        h('p', {}, h('b', {}, '1. '), 'In your authenticator app, tap ', h('b', {}, '+'), ' and scan this code.'),
+        h('p', {}, h('b', {}, '1. '), 'Open an authenticator app (Google Authenticator or Microsoft Authenticator), tap ', h('b', {}, '+'), ', choose ', h('b', {}, 'Scan a QR code'), ' and scan this.'),
+        h('p', { class: 'muted small', 'data-testid': 'twofa-camera-note' }, "The phone's normal camera or Google Lens can read the code but can't save it: scan from inside the authenticator app."),
+        // Setting up on the phone itself: the QR is on the same screen, so offer the app directly.
+        otpauth && touch() ? h('a', { class: 'btn btn-outline btn-sm', href: otpauth, 'data-testid': 'twofa-open-app' }, icon('shield'), 'Add to authenticator app on this phone') : null,
         h('details', { class: 'small' }, h('summary', {}, "Can't scan? Type this key instead"),
           h('code', { class: 'secret', 'data-testid': 'twofa-secret', 'data-secret': secret }, grouped),
-          h('p', { class: 'muted' }, 'Account: your email · Type: time-based')),
+          h('button', {
+            class: 'btn btn-outline btn-sm', type: 'button', 'data-testid': 'twofa-copy-key',
+            onclick: async () => { try { await navigator.clipboard.writeText(secret); toast('Key copied'); } catch { toast('Copy failed: select the key and copy it by hand.', { type: 'error' }); } },
+          }, icon('copy'), 'Copy key'),
+          h('p', { class: 'muted' }, 'In the app choose "Enter a setup key". Account: your email · Key type: time-based.')),
         h('p', {}, h('b', {}, '2. '), 'Type the 6-digit code the app shows:'),
-        h('div', { class: 'field' }, input, h('div', { class: 'field-hint', id: 'f-setup-code-hint' }, 'The code changes every 30 seconds.')))),
+        h('div', { class: 'field' }, input, h('div', { class: 'field-hint', id: 'f-setup-code-hint' }, 'The code changes every 30 seconds.')),
+        clockTip)),
     h('div', { class: 'form-actions' }, cancelBtn(), go)));
     input.focus();
   }

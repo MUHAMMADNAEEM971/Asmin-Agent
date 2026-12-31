@@ -1,7 +1,7 @@
 // Scenario group: two-step sign-in (authenticator codes + backup codes). Positive and negative.
 import { test, expect } from '@playwright/test';
 import { totp } from '../../server/totp.js';
-import { AUTH, apiFor, createUser, login } from './helpers.js';
+import { AUTH, ANON, apiFor, createUser, login } from './helpers.js';
 
 // The code for the next 30-second step: accepted (one step of drift is allowed) and never
 // the same step as a code used a moment ago, which the server refuses as a replay.
@@ -156,5 +156,51 @@ test.describe('Two-step sign-in', () => {
     expect((await memberApi.post(`/users/${victim.id}/reset-2fa`)).status).toBe(403);
     expect((await memberApi.post('/auth/2fa/disable', { password: 'x' })).status).toBe(409); // not on
     await member.close();
+  });
+});
+
+test.describe('Two-step setup help', () => {
+  test.use(ANON);
+
+  test('the scan step says to use an authenticator app, offers Copy key, and on phones opens the app directly', async ({ page, browser }) => {
+    const { user, adminCtx } = await freshUser(browser);
+    await adminCtx.close();
+    await login(page, user.email, user.password);
+    await page.goto('/#/settings');
+    await page.getByTestId('twofa-on').click();
+    const dlg = page.locator('[data-modal="twofa-setup"]');
+    await dlg.getByLabel('Your password').fill(user.password);
+    await dlg.getByRole('button', { name: 'Continue' }).click();
+    await expect(dlg.locator('img.qr')).toBeVisible();
+    await expect(dlg.getByTestId('twofa-camera-note')).toContainText('normal camera');
+    await dlg.getByText("Can't scan? Type this key instead").click();
+    await expect(dlg.getByTestId('twofa-copy-key')).toBeVisible();
+    const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+    if (touch) {
+      const href = await dlg.getByTestId('twofa-open-app').getAttribute('href');
+      const secret = await dlg.getByTestId('twofa-secret').getAttribute('data-secret');
+      expect(href).toMatch(/^otpauth:\/\/totp\//);
+      expect(href).toContain(`secret=${secret}`);
+    } else {
+      // NEGATIVE: on a computer the QR is scanned by a phone, so no "open the app" button.
+      await expect(dlg.getByTestId('twofa-open-app')).toHaveCount(0);
+    }
+  });
+
+  test('NEGATIVE: the clock tip stays hidden until a code is refused', async ({ page, browser }) => {
+    const { user, adminCtx } = await freshUser(browser);
+    await adminCtx.close();
+    await login(page, user.email, user.password);
+    await page.goto('/#/settings');
+    await page.getByTestId('twofa-on').click();
+    const dlg = page.locator('[data-modal="twofa-setup"]');
+    await dlg.getByLabel('Your password').fill(user.password);
+    await dlg.getByRole('button', { name: 'Continue' }).click();
+    await expect(dlg.getByTestId('twofa-clock-tip')).toBeHidden();
+    await dlg.locator('input[name="setup-code"]').fill('000000');
+    await dlg.getByTestId('twofa-enable').click();
+    await expect(dlg.getByText('That code is not right', { exact: false })).toBeVisible();
+    await expect(dlg.getByTestId('twofa-clock-tip')).toBeVisible();
+    await expect(dlg.getByTestId('twofa-clock-tip')).toContainText('Set automatically');
   });
 });
