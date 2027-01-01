@@ -31,9 +31,13 @@ export function setUsers(list) {
 }
 
 /** Role as people say it: Super Admin, Admin, Manager or Employee (stored as admin/manager/member). */
-export const roleName = (u) => (u?.superAdmin ? 'Super Admin' : { admin: 'Admin', manager: 'Manager', member: 'Employee' }[u?.role] ?? '');
+export const roleName = (u) => (u?.superAdmin ? 'Super Admin' : { admin: 'Admin', manager: 'Manager', member: 'Employee', viewer: 'CEO (view only)' }[u?.role] ?? '');
 export const isAdmin = () => state.me?.role === 'admin';
-export const isManager = () => ['admin', 'manager'].includes(state.me?.role);
+/** Sees the manager pages (reports, dashboard, employees, assets, office). A CEO (view only) does too. */
+export const isManager = () => ['admin', 'manager', 'viewer'].includes(state.me?.role);
+/** Can change things a manager can change. A CEO (view only) cannot. */
+export const canManage = () => ['admin', 'manager'].includes(state.me?.role);
+export const isViewOnly = () => !!state.me?.readOnly;
 
 // Per-user local storage (drafts, filters, preferences).
 const key = (k) => `opsly:${state.me?.id ?? 'anon'}:${k}`;

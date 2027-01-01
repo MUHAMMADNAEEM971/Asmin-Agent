@@ -5,7 +5,7 @@
 // - a short setup checklist that ticks itself and disappears; a team snapshot for managers.
 import { h, icon, localDateStr } from '../dom.js';
 import { get, post } from '../api.js';
-import { state, store, isAdmin, isManager } from '../state.js';
+import { state, store, isAdmin, isManager, isViewOnly } from '../state.js';
 import { taskRow, emptyState, loading } from '../components.js';
 import { isStandalone } from '../install.js';
 import { openAsset } from './assets.js';
@@ -56,7 +56,7 @@ async function draw(el, ctx) {
   const head = h('div', { class: 'page-head home-head' },
     h('div', {}, h('h1', {}, `${greet}, ${state.me.name.split(' ')[0]}`),
       h('div', { class: 'muted' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))),
-    h('button', { class: 'btn btn-primary hide-mobile', type: 'button', onclick: () => ctx.newTask() }, icon('plus'), 'New task'));
+    isViewOnly() ? null : h('button', { class: 'btn btn-primary hide-mobile', type: 'button', onclick: () => ctx.newTask() }, icon('plus'), 'New task'));
 
   const go = (filters) => (e) => { e.preventDefault(); store.set('listFilters', { ...defaultsFilters(), ...filters }); ctx.navigate('/tasks'); };
   const pill = (key, label, n, filters, cls = '') => h('a', { class: `home-stat ${cls}`, href: '#/tasks', 'data-testid': `stat-${key}`, onclick: go(filters) },
@@ -88,7 +88,7 @@ function myWork(tasks, view, stats, today, ctx, el) {
 
   if (!tasks.length) {
     return [headRow, h('div', { class: 'card' }, view === 'mine'
-      ? emptyState({ iconName: 'sparkle', title: 'You are all caught up', text: stats.teamTotal ? 'Nothing open is assigned to you.' : 'Add your first task to get started.', action: { label: 'New task', onClick: () => ctx.newTask({ assignee_id: state.me.id }) } })
+      ? emptyState({ iconName: 'sparkle', title: 'You are all caught up', text: isViewOnly() ? 'Nothing is assigned to you. Open Dashboard or Reports for the whole team.' : stats.teamTotal ? 'Nothing open is assigned to you.' : 'Add your first task to get started.', action: isViewOnly() ? undefined : { label: 'New task', onClick: () => ctx.newTask({ assignee_id: state.me.id }) } })
       : emptyState({ iconName: 'users', title: 'Nothing waiting on others', text: 'Tasks you create for teammates show up here until they are done.' }))];
   }
   const groups = Object.fromEntries(SECTIONS.map((s) => [s.key, []]));
@@ -161,7 +161,7 @@ function approvalsCard(inbox, ctx) {
 
 /** Ticks itself from real data; hidden once everything is done or when dismissed. */
 function setupCard(stats, ctx) {
-  if (store.get('setupDismissed')) return null;
+  if (store.get('setupDismissed') || isViewOnly()) return null;
   const items = [
     { done: stats.teamTotal > 0, label: 'Add your first task', act: () => ctx.newTask() },
     isAdmin() ? { done: state.users.length > 1, label: 'Add a teammate', act: () => ctx.navigate('/users') } : null,

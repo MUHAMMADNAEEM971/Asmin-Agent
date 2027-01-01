@@ -130,6 +130,8 @@ async function startApp({ user, csrf }) {
   shell = buildShell({ navigate, newTask: ctx.newTask, openTask: ctx.openTask });
   root.replaceChildren(shell.root);
   currentPath = null;
+  // A CEO (view only) starts on the Dashboard: the whole company at a glance.
+  if (user.readOnly && (!location.hash || location.hash === '#/home' || location.hash === '#/')) location.replace('#/dashboard');
   await route();
 }
 

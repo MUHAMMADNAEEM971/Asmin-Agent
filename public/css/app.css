@@ -1053,3 +1053,8 @@ button.rec-stat:hover { border-color: var(--brand); }
 
 /* A window without fields takes focus itself (for Escape); no ring around the whole window. */
 .modal:focus { outline: none; }
+.share-box { white-space: pre-wrap; word-break: break-word; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font: inherit; font-size: .92rem; margin: 8px 0 0; user-select: all; }
+/* CEO (view only): a quiet note on top; add buttons hidden (the server refuses changes anyway). */
+.view-only-banner { display: flex; gap: 8px; align-items: center; padding: 8px 16px; background: var(--brand-soft, var(--surface-2)); color: var(--text); border-bottom: 1px solid var(--border); font-size: .9rem; }
+.view-only-banner svg { width: 18px; height: 18px; color: var(--brand); flex: none; }
+.view-only .page-head .btn-primary, .view-only [data-testid="new-task"], .view-only [data-testid="import-card"] { display: none !important; }

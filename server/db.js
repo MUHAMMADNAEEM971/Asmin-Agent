@@ -321,7 +321,8 @@ export function openDb(dbPath) {
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
 // Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
-export const SCHEMA_VERSION = 13;
+// Version 14 adds users.read_only (the CEO / view-only role).
+export const SCHEMA_VERSION = 14;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -378,6 +379,8 @@ function migrate(db, dbPath) {
   db.exec(ALERT_LOG);
   // Version 13: invoice and receipt files on utility bills. New table only.
   db.exec(BILL_FILES);
+  // Version 14: view-only accounts (CEO). Stored as a manager who can change nothing.
+  addColumns(db, 'users', { read_only: 'INTEGER NOT NULL DEFAULT 0' });
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }

@@ -2,7 +2,7 @@
 import { h, icon, avatar, PRIORITY_LABEL, CATEGORY_LABEL, RECURRENCE_LABEL, dueInfo, fmtTime } from './dom.js';
 import { notificationBell } from './notifications.js';
 import { post } from './api.js';
-import { state, emit, isAdmin, isManager, roleName } from './state.js';
+import { state, emit, isAdmin, isManager, isViewOnly, roleName } from './state.js';
 import { parseQuickAdd } from './quickadd.js';
 import { toast, toastError, modal, sheet } from './ui.js';
 
@@ -199,7 +199,13 @@ export function buildShell({ navigate, newTask, openTask }) {
   // Admin-only: the database is inside the app folder, so the next update could wipe it.
   const storage = state.me.storageAtRisk ? h('div', { class: 'storage-banner', role: 'alert', 'data-testid': 'storage-warning' },
     'Data is stored inside the app folder, so the next update can erase it. In your host, set DB_PATH=~/asmin-data/asmin.db and redeploy.') : null;
-  const root = h('div', { class: 'shell' }, sidebar, h('div', { class: 'main' }, storage, offline, topbar, content), bottom, fab);
+  // CEO (view only): no quick add or add button, and a clear note at the top. The server refuses changes anyway.
+  const viewOnly = isViewOnly();
+  document.body.classList.toggle('view-only', viewOnly);
+  if (viewOnly) qa.el.remove();
+  const viewBanner = viewOnly ? h('div', { class: 'view-only-banner', role: 'note', 'data-testid': 'view-only-banner' }, icon('eye'),
+    h('span', {}, h('b', {}, 'View only. '), 'You can see everything but not change it.')) : null;
+  const root = h('div', { class: 'shell' }, sidebar, h('div', { class: 'main' }, storage, viewBanner, offline, topbar, content), bottom, viewOnly ? null : fab);
 
   // keyboard shortcuts
   let gPressed = 0;

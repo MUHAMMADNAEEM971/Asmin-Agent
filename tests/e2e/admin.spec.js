@@ -47,6 +47,10 @@ test.describe('People', () => {
     await dlg.getByRole('button', { name: 'New', exact: true }).click();
     await expect(dlg.getByLabel('Temporary password')).not.toHaveValue('');
     await dlg.getByRole('button', { name: 'Add person' }).click();
+    // The sign-in details to send them come up next.
+    const share = page.locator('[data-modal="share-signin"]');
+    await expect(share.getByTestId('share-signin-text')).toContainText(email);
+    await share.getByRole('button', { name: 'Done' }).click();
     const userRow = page.locator(`tr[data-user-email="${email}"]`);
     await expect(userRow).toBeVisible();
     await expect(userRow.getByRole('combobox', { name: /^Role for/ })).toHaveValue('manager');

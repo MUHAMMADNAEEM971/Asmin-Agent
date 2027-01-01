@@ -2,7 +2,7 @@
 // hand over / return / transfer, repairs and services, and the full history.
 import { h, icon, localDateStr, timeAgo } from '../dom.js';
 import { get, post, patch, del } from '../api.js';
-import { isAdmin, isManager, store } from '../state.js';
+import { isAdmin, canManage, store } from '../state.js';
 import { confirmDialog, toast, toastError, popupMenu } from '../ui.js';
 import { loading, emptyState } from '../components.js';
 import { pageModal, details, select, input, datalistInput, labelled, formDialog, exportButton, fmtDate, fmtRs, daysUntil, statTile } from '../records.js';
@@ -152,7 +152,7 @@ const employeeOptions = (meta, exceptId) => [{ value: '', label: 'Choose a perso
 
 export async function openAsset(id, onChange) {
   const admin = isAdmin();
-  const handler = isManager();
+  const handler = canManage();
   let d;
   try { d = await get(`/assets/${id}`); } catch (err) { toastError(err); return; }
   const meta = handler ? (metaCache ?? await loadMeta()) : null;

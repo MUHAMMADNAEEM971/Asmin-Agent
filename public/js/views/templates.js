@@ -2,7 +2,7 @@
 // "Your templates" are saved from any task (More → Save as template) or built here from scratch.
 import { h, icon, localDateStr, addDays, catLabel, fmtMinutes, PRIORITY_LABEL, RECURRENCE_LABEL } from '../dom.js';
 import { get, post, del } from '../api.js';
-import { state, emit, isManager } from '../state.js';
+import { state, emit, canManage, isViewOnly } from '../state.js';
 import { modal, toast, toastError, setFieldError, field, confirmDialog } from '../ui.js';
 import { loading, emptyState } from '../components.js';
 
@@ -53,7 +53,7 @@ export default {
           t.estimate_minutes ? h('span', { class: 'chip' }, icon('hourglass'), fmtMinutes(t.estimate_minutes)) : null),
         h('div', { class: 'tpl-actions' },
           h('button', { class: 'btn btn-primary', type: 'button', onclick: () => useTemplate(t, ctx) }, 'Use template'),
-          t.source === 'custom' && (t.created_by === state.me.id || isManager())
+          t.source === 'custom' && !isViewOnly() && (t.created_by === state.me.id || canManage())
             ? h('button', { class: 'btn btn-ghost btn-icon', type: 'button', 'aria-label': `Delete template ${t.name}`, onclick: () => removeTemplate(t, load) }, icon('trash'))
             : null)))));
     }

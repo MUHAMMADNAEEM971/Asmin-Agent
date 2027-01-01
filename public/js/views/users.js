@@ -5,17 +5,18 @@ import { modal, confirmDialog, toast, toastError, setFieldError, field, fieldId,
 import { loading } from '../components.js';
 import { passwordRules, generatePassword } from '../password.js';
 
-export const ROLE_LABEL = { admin: 'Admin', manager: 'Manager', member: 'Employee' };
+export const ROLE_LABEL = { admin: 'Admin', manager: 'Manager', member: 'Employee', viewer: 'CEO (view only)' };
 const ROLE_HELP = {
   super: 'The owner: everything an admin can do, plus adding, changing and switching off admins. There is always at least one.',
   admin: 'Full control: people, security, audit log, permanent delete. Only a Super Admin can add or change admins.',
   manager: 'Can edit and delete any task.',
   member: 'Can create tasks and edit the ones they created or are assigned.',
+  viewer: 'Sees everything a manager sees (tasks, reports, dashboard, employees, assets, expenses, office) but cannot change anything. For a CEO or owner who wants to check without asking for reports.',
 };
 
 const ACCESS_LABEL = { none: 'No access', view: 'Can view', edit: 'Can edit' };
 const ACCESS_HELP = 'Expenses: "Can view" sees the expense sheet, charts and receipts and can download them, but cannot add, edit or delete anything.';
-const defaultAccess = (role) => (role === 'member' ? 'none' : 'edit');
+const defaultAccess = (role) => (role === 'member' ? 'none' : role === 'viewer' ? 'view' : 'edit');
 
 function accessSelect(value, attrs = {}) {
   return h('select', { class: 'select', ...attrs }, Object.entries(ACCESS_LABEL).map(([v, l]) => h('option', { value: v, selected: v === value }, l)));
@@ -90,7 +91,7 @@ export default {
               catch (err) { toastError(err); }
               load();
             },
-          }, ['admin', 'manager', 'member'].map((r) => h('option', { value: r, selected: u.role === r, disabled: r === 'admin' && !meSuper && u.role !== 'admin' }, ROLE_LABEL[r])))),
+          }, ['admin', 'manager', 'member', 'viewer'].map((r) => h('option', { value: r, selected: u.role === r, disabled: r === 'admin' && !meSuper && u.role !== 'admin' }, ROLE_LABEL[r])))),
           h('td', { 'data-label': 'Expenses' }, accessSelect(u.expenseAccess, {
             style: 'width:auto', 'aria-label': `Expenses access for ${u.name}`, 'data-testid': 'expense-access',
             disabled: u.role === 'admin', title: u.role === 'admin' ? 'Admins can always edit expenses' : ACCESS_HELP,
@@ -164,6 +165,25 @@ export default {
   },
 };
 
+/** After adding someone (or resetting a password): everything they need to sign in, ready to send. */
+export function shareSignIn({ name, email, password, role }) {
+  const link = `${location.origin}/`;
+  const text = [`Hi ${name.split(' ')[0]}, your Opsly account is ready${role === 'viewer' ? ' (view only)' : ''}.`, '',
+    `Open: ${link}`, `Email: ${email}`, `Temporary password: ${password}`, '',
+    'Type the password exactly as written (small letters, numbers and dashes). You can change it in Settings after you sign in.'].join('\n');
+  const box = h('pre', { class: 'share-box', 'data-testid': 'share-signin-text' }, text);
+  const copy = h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'share-signin-copy', onclick: async () => {
+    try { await navigator.clipboard.writeText(text); toast('Copied. Paste it in WhatsApp, SMS or email.', { type: 'success' }); }
+    catch { const r = document.createRange(); r.selectNodeContents(box); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Select the text and copy it.'); }
+  } }, icon('copy'), 'Copy message');
+  const share = navigator.share ? h('button', { class: 'btn btn-outline', type: 'button', onclick: () => navigator.share({ text }).catch(() => {}) }, icon('upload'), 'Share…') : null;
+  const m = modal({
+    title: `Send ${name.split(' ')[0]} their sign-in details`, label: 'share-signin',
+    body: [h('p', { class: 'muted small' }, 'Send this privately. They open the link, type the email and password, and they are in.'), box],
+    footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Done'), share, copy],
+  });
+}
+
 function passwordField(getEmail = () => '') {
   // Filled with a strong password straight away, so "Add person" works first time.
   const input = h('input', { class: 'input', name: 'password', type: 'text', autocomplete: 'off', spellcheck: 'false', minlength: 10, maxlength: 128, value: generatePassword(), 'data-testid': 'temp-password' });
@@ -189,7 +209,7 @@ function addUser(onDone, { request = null } = {}) {
   const name = h('input', { class: 'input', name: 'name', autofocus: true, maxlength: 80, autocomplete: 'off', value: request?.name ?? '' });
   // From a request the email is fixed: it is the address the person asked with.
   const email = h('input', { class: 'input', name: 'email', type: 'email', maxlength: 120, autocomplete: 'off', value: request?.email ?? '', readonly: Boolean(request) });
-  const role = h('select', { class: 'select', name: 'role' }, ['member', 'manager', ...(state.me.superAdmin ? ['admin'] : [])].map((r) => h('option', { value: r }, ROLE_LABEL[r])));
+  const role = h('select', { class: 'select', name: 'role' }, ['member', 'manager', 'viewer', ...(state.me.superAdmin ? ['admin'] : [])].map((r) => h('option', { value: r }, ROLE_LABEL[r])));
   const hint = h('div', { class: 'field-hint' }, ROLE_HELP.member);
   const access = accessSelect('none', { name: 'expense_access', 'data-testid': 'new-expense-access' });
   let accessTouched = false;
@@ -214,6 +234,7 @@ function addUser(onDone, { request = null } = {}) {
       try {
         const res = await post('/users', { name: name.value, email: email.value, role: role.value, password: pw.input.value, ...(role.value === 'admin' ? {} : { expense_access: access.value }), ...(request ? { access_request_id: request.id } : {}) });
         m.close();
+        shareSignIn({ name: name.value.trim(), email: email.value.trim().toLowerCase(), password: pw.input.value, role: role.value });
         toast(request ? (res.approvalEmailed ? `${name.value.trim()} approved. They got an email and can sign in.` : `${name.value.trim()} approved. Share the temporary password with them privately.`) : `${name.value.trim()} added`, { type: 'success' });
         onDone();
       } catch (err) {
@@ -247,6 +268,7 @@ function resetPassword(u) {
       try {
         await post(`/users/${u.id}/reset-password`, { password: pw.input.value });
         m.close();
+        shareSignIn({ name: u.name, email: u.email, password: pw.input.value, role: u.role });
         toast(`Password reset. ${u.name} has been signed out everywhere.`, { type: 'success' });
       } catch (err) { if (err.data?.field) setFieldError(pw.input, err.message); else toastError(err); }
     },

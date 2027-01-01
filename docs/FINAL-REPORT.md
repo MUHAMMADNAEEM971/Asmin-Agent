@@ -1,5 +1,7 @@
 # Opsly: audit, fixes and improvements (final report)
 
+> **Update (release 15):** new **CEO (view only)** role; new logins come with a ready-to-send sign-in message and pasted passwords work; every access request shows in the admins' bell.
+>
 > **Update (release 14):** import reads almost every file type (old Excel and Word, OpenDocument, PowerPoint, RTF, HTML, XML, email, any text encoding), for tasks and for expenses; clear messages for photos, archives and programs.
 >
 > **Final audit (release 13, 2027-01-01):** all six areas checked against the original brief. Fixed: invoice files on bills, the yearly expense summary, and a database-plus-files backup (daily backups had no uploaded files); added browser tests for finishing repairs and warranty filters. Still not built (deferred by the owner): meeting and event scheduling, parked on branch `claude/ecstatic-wright-fkovf1`. Tests: unit 110/110, end-to-end 1089 passed, 0 failed.

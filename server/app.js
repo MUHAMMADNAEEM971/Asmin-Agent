@@ -108,9 +108,16 @@ export function createApp({
   }
 
   const now = () => Date.now();
-  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, superAdmin: !!u.super_admin && u.role === 'admin', locked: u.locked_until > now(), twoFactor: !!u.totp_enabled,
+  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.read_only ? 'viewer' : u.role, readOnly: !!u.read_only, active: !!u.active, superAdmin: !!u.super_admin && u.role === 'admin', locked: u.locked_until > now(), twoFactor: !!u.totp_enabled,
     expenseAccess: expenseAccess(u), expenseAccessSet: u.expense_access ?? null };
 
+  // Roles as the API shows them. "viewer" (CEO, view only) is stored as a manager with read_only = 1,
+  // so it sees what a manager sees and the guard below stops every change.
+  const ROLES = ['admin', 'manager', 'member', 'viewer'];
+  const storedRole = (role) => (role === 'viewer' ? { role: 'manager', read_only: 1 } : { role, read_only: 0 });
+  const cleanPastedPassword = (p) => p.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '').replace(/\u00A0/g, ' ')
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-').trim();
+  const READ_ONLY_ALLOWED = [/^\/auth\//, /^\/me\/sessions/, /^\/notifications\/read$/, /^\/announcements\/\d+\/read$/];
   const sessionAlive = (s, t) => s.expires_at > t && s.last_seen + (s.remember ? rememberIdleMs : idleTimeoutMs) > t;
 
   function audit(req, action, target = null, details = {}, user = req.user) {
@@ -173,6 +180,12 @@ export function createApp({
       if (req.session && !startsSession && req.get('x-csrf-token') !== req.session.csrf) {
         return res.status(403).json({ error: 'Security token missing or expired. Please reload the page.' });
       }
+      // View-only accounts (CEO) can look at everything but change nothing. Only their own sign-in,
+      // password, two-step sign-in, devices and "mark as read" are allowed.
+      if (req.user?.read_only && !READ_ONLY_ALLOWED.some((re) => re.test(req.path))) {
+        audit(req, 'access.denied', req.originalUrl, { method: req.method, reason: 'view_only' });
+        return res.status(403).json({ error: 'Your account is view-only. You can see everything but not change it.' });
+      }
     }
     next();
   });
@@ -211,7 +224,7 @@ export function createApp({
       const p = passwordProblem(password, cleanEmail);
       if (p) throw new HttpError(400, p, { field: 'password' });
     }
-    if (role !== undefined && !['admin', 'manager', 'member'].includes(role)) throw new HttpError(400, 'Invalid role.', { field: 'role' });
+    if (role !== undefined && !ROLES.includes(role)) throw new HttpError(400, 'Invalid role.', { field: 'role' });
     return { name: cleanName, email: cleanEmail };
   }
 
@@ -252,7 +265,11 @@ export function createApp({
       audit(req, 'auth.login_blocked', `user:${user.id}`, { reason: 'locked' }, user);
       throw new HttpError(423, `Too many failed attempts. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`);
     }
-    if (!verifyPassword(password, user.password_hash)) {
+    // A password copied from a chat app often brings a space, an invisible character or a "smart" dash
+    // with it. If the exact password fails, try it once cleaned up.
+    const cleaned = cleanPastedPassword(password);
+    const ok = verifyPassword(password, user.password_hash) || (cleaned !== password && cleaned.length > 0 && verifyPassword(cleaned, user.password_hash));
+    if (!ok) {
       const attempts = user.failed_attempts + 1;
       if (attempts >= maxFailedLogins) {
         db.prepare('UPDATE users SET failed_attempts = 0, locked_until = ? WHERE id = ?').run(t + lockMs, user.id);
@@ -338,8 +355,9 @@ export function createApp({
     const access = expenseAccessInput(req.body?.expense_access);
     const requestId = req.body?.access_request_id;
     const { u, request } = tx(db, () => {
-      const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at, expense_access) VALUES (?,?,?,?,?,?)')
-        .run(email, name, hashPassword(req.body.password), role, now(), access ?? null);
+      const st = storedRole(role);
+      const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at, expense_access, read_only) VALUES (?,?,?,?,?,?,?)')
+        .run(email, name, hashPassword(req.body.password), st.role, now(), access ?? null, st.read_only);
       const created = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));
       // From "Request access": the request must still be pending and the email must match, or nothing is saved.
       return { u: created, request: requestId == null ? null : accessRequests.approveInTx(req, requestId, email, created.id) };
@@ -357,12 +375,14 @@ export function createApp({
     const patch = {};
     if (body.name !== undefined) patch.name = validateUserInput({ name: body.name, email: target.email }, { requirePassword: false }).name;
     if (body.role !== undefined) {
-      if (!['admin', 'manager', 'member'].includes(body.role)) throw new HttpError(400, 'Invalid role.');
-      patch.role = body.role;
+      if (!ROLES.includes(body.role)) throw new HttpError(400, 'Invalid role.');
+      Object.assign(patch, storedRole(body.role));
+      if (patch.role === target.role) delete patch.role;
+      if (patch.read_only === (target.read_only ? 1 : 0)) delete patch.read_only;
     }
     if (body.active !== undefined) patch.active = body.active ? 1 : 0;
     if (body.expense_access !== undefined) patch.expense_access = expenseAccessInput(body.expense_access) ?? null;
-    if (id === req.user.id && (patch.role && patch.role !== 'admin' || patch.active === 0)) {
+    if (id === req.user.id && (patch.role && patch.role !== 'admin' || patch.read_only || patch.active === 0)) {
       throw new HttpError(400, 'You cannot remove your own admin access or deactivate yourself.');
     }
     const touchesAdmin = (target.role === 'admin' && (patch.role !== undefined && patch.role !== 'admin' || patch.active !== undefined))
@@ -379,7 +399,7 @@ export function createApp({
       }
       const keys = Object.keys(patch);
       if (keys.length) db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k]), id);
-      if (patch.active === 0 || (patch.role && patch.role !== target.role)) {
+      if (patch.active === 0 || (patch.role && patch.role !== target.role) || patch.read_only !== undefined) {
         db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id); // force re-login with new rights
       }
     });

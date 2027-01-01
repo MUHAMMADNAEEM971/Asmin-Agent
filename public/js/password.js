@@ -17,16 +17,18 @@ export function passwordChecks(pw, email = '') {
 }
 
 /** Strong random password that always passes the policy. */
+// Small letters and digits only, without look-alikes (0/o, 1/l/i), in groups of four: easy to read out
+// and to type on a phone, where capitals are easy to get wrong. 12 of 31 symbols ≈ 59 bits, and
+// sign-in locks after 5 wrong tries.
 export function generatePassword() {
-  const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnpqrstuvwxyz', '23456789'];
+  const sets = ['abcdefghjkmnpqrstuvwxyz', '23456789'];
   const all = sets.join('');
-  // Exactly 15 characters are used below, so build exactly 15: with 16, the one guaranteed digit
-  // (or capital, or small letter) could be shuffled into the unused 16th place and lost.
-  const bytes = crypto.getRandomValues(new Uint8Array(15));
+  // Exactly 12 characters are used below, so build exactly 12 (a guaranteed digit can't be lost).
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
   const chars = [...bytes].map((b) => all[b % all.length]);
-  sets.forEach((set, i) => { chars[i] = set[bytes[i] % set.length]; }); // at least one of each
+  sets.forEach((set, i) => { chars[i] = set[bytes[i] % set.length]; }); // at least one letter and one digit
   for (let i = chars.length - 1; i > 0; i -= 1) { const j = bytes[i] % (i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
-  return `${chars.slice(0, 5).join('')}-${chars.slice(5, 10).join('')}-${chars.slice(10, 15).join('')}`;
+  return `${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}`;
 }
 
 /** Checklist element that updates as the user types. getEmail() returns the account email. */

@@ -216,6 +216,13 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 15: CEO (view only), new logins, access-request notices (`ceo-and-logins.spec.js`, `tests/unit/ceo-logins-requests.test.js`)
+- ✅ Admin adds a CEO in People; the sign-in message (link, email, password) is ready to copy; the CEO signs in on another device with a pasted password (trailing space), lands on the Dashboard with a "View only" note, no add buttons, and opens Dashboard, Assets, Employees and Reports. API: the CEO reads tasks, dashboard, assets, employees, expenses and supplies; own password change and mark-as-read work. Admin can switch CEO ↔ manager (signs them out).
+- ⛔ The CEO cannot complete, create, edit or delete tasks, add assets or expenses, or add people, even calling the API directly (403, audited); the task is unchanged; admin pages stay closed; role "ceo" is invalid.
+- ✅ Sign-in accepts pasted passwords with spaces, new lines, invisible characters or smart dashes. ⛔ Wrong case, missing characters and spaces instead of dashes are still refused and counted.
+- ✅ Access requests reach the bell: new, asked again, and from an email that already has an account (with "Reset password" advice); click opens People. ⛔ Repeats within an hour give one notice; bot sign-ups none.
+- Database v13 → v14 upgrade checked on a file copy: column added, data kept, `before-v14` backup written.
+
 ### Change: "Keep me signed in" off by default
 - Unticked: the sign-in cookie lasts only until the browser closes (server limits 2 h idle / 12 h stay). Ticked: 30 days.
 - ✅ `home.spec.js`: the box starts unticked, gives a browser-session cookie, and a reopened browser shows the sign-in page. Ticking it gives a 30-day cookie that survives a reopened browser. Unit: no Max-Age unless `remember: true`. Full run: 1124 passed, 1 known test-data fluke (tasks Undo, iPhone SE).

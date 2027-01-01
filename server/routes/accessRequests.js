@@ -34,9 +34,28 @@ export function mountAccessRequests(app, { db, audit, wrap, now, mailer, appOrig
     const ip = String(req.ip ?? '').slice(0, 64);
     // Hidden "website" field: people never see it, simple bots fill it in. Answer as if it worked.
     if (typeof b.website === 'string' && b.website) { audit(req, 'access.request_ignored', null, { email, reason: 'bot_field' }, null); return res.json({ ok: true, message: DONE }); }
-    if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) { audit(req, 'access.request_ignored', null, { email, reason: 'has_account' }, null); return res.json({ ok: true, message: DONE }); }
-    if (db.prepare("SELECT id FROM access_requests WHERE email = ? AND (status = 'pending' OR (status = 'rejected' AND decided_at > ?))").get(email, now() - 24 * 60 * MIN)) {
+    // The person always sees the same answer (so nobody can test which emails have accounts), but the
+    // admins always hear about it, at most once an hour per email.
+    const tellAdmins = (message) => {
+      const recent = db.prepare("SELECT 1 FROM notifications WHERE kind = 'access_request' AND message = ? AND created_at > ?").get(message.slice(0, 300), now() - 60 * MIN);
+      if (recent) return;
+      const stmt = db.prepare('INSERT INTO notifications (user_id, task_id, kind, message, actor_id, created_at) VALUES (?,?,?,?,?,?)');
+      for (const a of admins()) stmt.run(a.id, null, 'access_request', message.slice(0, 300), null, now());
+    };
+    const existing = db.prepare('SELECT id, active FROM users WHERE email = ?').get(email);
+    if (existing) {
+      audit(req, 'access.request_ignored', null, { email, reason: 'has_account' }, null);
+      tellAdmins(existing.active
+        ? `${name} (${email}) asked for access but already has an account. If they cannot sign in, open People and use Reset password.`
+        : `${name} (${email}) asked for access. Their account is switched off: open People to switch it back on.`);
+      return res.json({ ok: true, message: DONE });
+    }
+    const prior = db.prepare("SELECT status FROM access_requests WHERE email = ? AND (status = 'pending' OR (status = 'rejected' AND decided_at > ?)) ORDER BY id DESC").get(email, now() - 24 * 60 * MIN);
+    if (prior) {
       audit(req, 'access.request_ignored', null, { email, reason: 'already_requested' }, null);
+      tellAdmins(prior.status === 'pending'
+        ? `${name} (${email}) asked again for access. Their request is waiting in People.`
+        : `${name} (${email}) asked again for access after it was rejected today. Open People to add them if that was a mistake.`);
       return res.json({ ok: true, message: DONE });
     }
     if (pendingCount() >= MAX_PENDING) throw new HttpError(429, 'Too many requests are waiting. Please ask your admin directly.');

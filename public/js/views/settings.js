@@ -1,6 +1,6 @@
 import { h, icon, avatar, timeAgo, fmtDateTime } from '../dom.js';
 import { get, post, patch, put, del } from '../api.js';
-import { state, isManager, isAdmin, setOptions, roleName } from '../state.js';
+import { state, isManager, canManage, isAdmin, setOptions, roleName } from '../state.js';
 import { EXPORTS } from './import.js';
 import { setupWizard, backupCodesView } from '../twofa.js';
 import { toast, toastError, setFieldError, field, modal } from '../ui.js';
@@ -60,7 +60,7 @@ export default {
             h('a', { class: 'btn btn-outline btn-sm', href: '/api/export/tasks.json', download: '' }, icon('download'), 'Full backup (incl. trash)')),
           h('a', { class: 'btn btn-ghost btn-sm', href: '#/import' }, icon('upload'), 'Import tasks…')),
         listsSection(),
-        isManager() ? alertsSection() : null,
+        canManage() ? alertsSection() : null,
         isAdmin() ? storageSection() : null,
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Keyboard shortcuts'),
           h('div', {}, h('button', { class: 'btn btn-outline', type: 'button', onclick: showShortcuts }, icon('keyboard'), 'Show shortcuts')))));
@@ -115,7 +115,7 @@ function listsSection() {
       h('ul', { class: 'option-list' }, items.length ? items.map((o) => h('li', { class: o.archived ? 'archived' : '' },
         h('span', { class: 'opt-label' }, o.label), o.builtin ? h('span', { class: 'muted small' }, 'built-in') : null,
         o.archived ? h('span', { class: 'chip' }, 'hidden') : null,
-        !o.builtin && isManager() ? h('span', { class: 'opt-actions' },
+        !o.builtin && canManage() ? h('span', { class: 'opt-actions' },
           h('button', { class: 'btn btn-ghost btn-icon btn-sm', type: 'button', 'aria-label': `Rename ${o.label}`, onclick: () => rename(o) }, icon('tag')),
           h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => update(o, { archived: !o.archived }, o.archived ? `Showing "${o.label}" again` : `Hid "${o.label}" from dropdowns`) }, o.archived ? 'Show' : 'Hide')) : null))
         : h('li', { class: 'muted small' }, 'Nothing yet. Add from here or from a task.')),

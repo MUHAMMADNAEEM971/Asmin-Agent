@@ -6,7 +6,7 @@ import { store } from './state.js';
 import { sheet } from './ui.js';
 
 const OFFSET_MIN = { at_due: 0, '1h': 60, '1d': 1440, '2d': 2880, '1w': 10080 };
-const KIND_ICON = { assigned: 'user', comment: 'comment', mention: 'comment', unblocked: 'link', report: 'chart', alert_warranty: 'laptop', alert_stock: 'layers', alert_bill: 'wallet' };
+const KIND_ICON = { assigned: 'user', comment: 'comment', mention: 'comment', unblocked: 'link', report: 'chart', alert_warranty: 'laptop', alert_stock: 'layers', alert_bill: 'wallet', access_request: 'users' };
 
 /** When does this task's reminder fire? (All-day tasks count as due at 9:00.) */
 export function reminderAt(task) {

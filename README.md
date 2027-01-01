@@ -93,6 +93,9 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - **Vendors:** suppliers, technicians and utility companies, with contacts.
 - **Announcements:** shown on everyone's Home until they press "Got it" or the end date passes.
 
+**Roles**
+- Super Admin, Admin, Manager, Employee, and **CEO (view only)**: sees everything a manager sees, cannot change anything (the server refuses every change).
+
 **Import from almost any file**
 - Tasks: Excel (.xlsx, old .xls), CSV/TSV, OpenDocument (.ods, .odt), Word (.docx, old .doc), PDF, PowerPoint (.pptx), RTF, HTML, XML, JSON, email (.eml), calendar (.ics) and any text file. Expenses: Excel (.xlsx, .xls), OpenDocument, CSV/TSV, text and HTML tables.
 

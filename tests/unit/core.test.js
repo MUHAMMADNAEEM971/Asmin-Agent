@@ -190,8 +190,9 @@ test('generatePassword: every generated password passes the policy (it once drop
   const { passwordProblem } = await import('../../server/security.js');
   for (let i = 0; i < 3000; i += 1) {
     const pw = generatePassword();
-    assert.match(pw, /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/);
-    assert.ok(/[0-9]/.test(pw) && /[A-Z]/.test(pw) && /[a-z]/.test(pw), pw);
+    // Phone-friendly: small letters and digits without look-alikes, in groups of four.
+    assert.match(pw, /^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/);
+    assert.ok(/[0-9]/.test(pw) && /[a-z]/.test(pw), pw);
     assert.ok(passwordChecks(pw, 'viewer.c736cc48@asmin.test').every((c) => c.ok), pw);
     assert.equal(passwordProblem(pw, 'viewer.c736cc48@asmin.test'), null, pw);
   }
