@@ -370,7 +370,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .sheet-menu { display: grid; gap: 4px; }
 .sheet-menu .nav-link { padding: 14px 12px; }
 
-.menu { position: absolute; z-index: 40; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; min-width: 180px; }
+.menu { position: absolute; z-index: 65; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; min-width: 180px; }
 .menu button { display: flex; width: 100%; gap: 10px; align-items: center; padding: 9px 10px; border: 0; background: none; border-radius: 8px; cursor: pointer; text-align: left; font-weight: 500; }
 .menu button:hover, .menu button:focus-visible { background: var(--surface-2); }
 

@@ -216,6 +216,11 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Fix: "⋯" menu inside windows (asset Edit details)
+- Bug: inside the asset window, the "⋯" menu opened behind the window, so "Edit details" (and Mark damaged / Retire / Remove) could not be clicked. Escape also closed the whole window and left the menu behind.
+- Fix: menus now open above windows, and Escape closes only the menu. This applies to every "⋯" menu in a window or side panel.
+- ✅ `people-assets.spec.js`: ⋯ → Edit details opens the form, the brand change saves. ⛔ Cancel changes nothing; Escape closes only the menu. The test was confirmed to fail with the old setting. Full run: 1118 passed, 1 known test-data fluke (tasks Undo on iPhone SE; passes alone).
+
 ### Release 14: import every file type (`import-formats.spec.js`, `tests/unit/import-formats.test.js`)
 - ✅ Real files made with LibreOffice: `.xls`, `.ods`, Excel 2003 XML → the same table with real dates; `.doc`, `.rtf`, `.odt`, `.html`, `.pptx` lists → tasks (headings skipped where marked); tables in `.doc`/`.html` → table imports; generic XML, `.eml`, UTF-16, Excel "Unicode text", Windows-1252 and other text files. Expenses import reads `.xls` and `.ods` cash books. The import page imports an `.xls`, a `.doc` and a `.pptx` end to end; the duplicate check still works.
 - ⛔ Photos, archives, programs, Apple files, Outlook `.msg`, old `.ppt`, damaged or fake `.xls`/`.doc`, binary junk, XML without records refused with a clear message; a plain list with commas never becomes a table; Expenses refuses images and fake spreadsheets.

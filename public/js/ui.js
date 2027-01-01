@@ -103,9 +103,11 @@ export function popupMenu(anchor, items) {
   menu.style.left = `${left + window.scrollX}px`;
   menu.style.top = `${Math.max(8, top) + window.scrollY}px`;
   const onDoc = (e) => { if (!menu.contains(e.target)) close(); };
-  const onKey = (e) => { if (e.key === 'Escape') { close(); anchor.focus(); } };
-  function close() { menu.remove(); document.removeEventListener('click', onDoc, true); document.removeEventListener('keydown', onKey); }
-  setTimeout(() => { document.addEventListener('click', onDoc, true); document.addEventListener('keydown', onKey); }, 0);
+  // Escape closes only the menu, even inside a window (which would otherwise close itself first).
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); anchor.focus(); } };
+  function close() { menu.remove(); document.removeEventListener('click', onDoc, true); document.removeEventListener('keydown', onKey, true); }
+  document.addEventListener('keydown', onKey, true);
+  setTimeout(() => document.addEventListener('click', onDoc, true), 0);
   menu.querySelector('button')?.focus();
   return close;
 }

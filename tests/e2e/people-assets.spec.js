@@ -97,6 +97,47 @@ test.describe('Employees and assets (admin)', () => {
     expect(first.status).toBe('assigned');
   });
 
+  test('the ⋯ menu inside an asset opens above the window, and Edit details opens the edit form and saves', async ({ page }) => {
+    const id = uid();
+    const api = await apiFor(page);
+    await api.post('/assets', { name: `Desk PC ${id}`, category: 'desktop', asset_tag: `ED-${id}`, brand: 'dell' });
+    await gotoView(page, '/assets');
+    await page.getByTestId('asset-search').fill(id);
+    await page.getByTestId('asset-row').filter({ hasText: `ED-${id}`.toUpperCase() }).click();
+    await page.getByTestId('asset-more').click();
+    const edit = page.getByRole('menuitem', { name: 'Edit details' });
+    await edit.click(); // a real click: fails if the menu is hidden behind the window
+    const ed = dialog(page, 'asset-editor');
+    await expect(ed).toBeVisible();
+    await expect(ed.getByLabel('Brand')).toHaveValue('dell');
+    await ed.getByLabel('Brand').fill('Dell');
+    await page.getByTestId('asset-editor-save').click();
+    await expect(ed).toHaveCount(0);
+    await expect(page.locator('.modal').last()).toContainText('Dell');
+    const list = (await api.get(`/assets?q=${id}`)).body;
+    expect((list.assets ?? list)[0].brand).toBe('Dell');
+  });
+
+  test('NEGATIVE: cancelling the edit form changes nothing, and Escape closes the ⋯ menu', async ({ page }) => {
+    const id = uid();
+    const api = await apiFor(page);
+    await api.post('/assets', { name: `Laptop ${id}`, category: 'laptop', asset_tag: `NC-${id}`, brand: 'hp' });
+    await gotoView(page, '/assets');
+    await page.getByTestId('asset-search').fill(id);
+    await page.getByTestId('asset-row').filter({ hasText: `NC-${id}`.toUpperCase() }).click();
+    await page.getByTestId('asset-more').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'Edit details' })).toHaveCount(0);
+    await page.getByTestId('asset-more').click();
+    await page.getByRole('menuitem', { name: 'Edit details' }).click();
+    const ed = dialog(page, 'asset-editor');
+    await ed.getByLabel('Brand').fill('Changed');
+    await ed.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ed).toHaveCount(0);
+    const list = (await api.get(`/assets?q=${id}`)).body;
+    expect((list.assets ?? list)[0].brand).toBe('hp');
+  });
+
   test('reports open and the export gives an Excel file; the page fits the screen', async ({ page }) => {
     await gotoView(page, '/assets');
     await page.getByTestId('asset-reports').click();
