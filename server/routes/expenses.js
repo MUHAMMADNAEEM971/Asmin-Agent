@@ -10,6 +10,7 @@ import { HttpError, csvCell, isValidDate } from '../tasks.js';
 import { readXlsxSheets, writeXlsx } from '../xlsx.js';
 import { expensesPdf } from '../expensePdf.js';
 import { parseCsv } from '../importer.js';
+import { isOle, readXlsSheets, readOdsSheets, readHtml, decodeText, looksLikeText } from '../importFormats.js';
 import { checkUpload, TYPES } from './attachments.js';
 import { expenseAccess } from '../access.js';
 import {
@@ -368,17 +369,24 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
   async function readUpload(body) {
     const filename = str(body?.filename, 200);
     const ext = extOf(filename);
-    if (!['xlsx', 'csv'].includes(ext)) throw new HttpError(400, 'Upload an Excel (.xlsx) or CSV file.');
+    if (!['xlsx', 'xlsm', 'xls', 'ods', 'csv', 'tsv', 'txt', 'html', 'htm'].includes(ext)) throw new HttpError(400, 'Upload a spreadsheet: Excel (.xlsx or .xls), OpenDocument (.ods), CSV, TSV, a text table or an HTML table.');
     if (typeof body?.data !== 'string' || !body.data) throw new HttpError(400, 'The file is empty.');
     const buf = Buffer.from(body.data, 'base64');
     if (!buf.length) throw new HttpError(400, 'The file is empty.');
     if (buf.length > IMPORT_MAX_BYTES) throw new HttpError(413, 'The file is larger than 10 MB.');
     let sheets;
     try {
-      if (ext === 'xlsx') sheets = await readXlsxSheets(buf);
+      const base = filename.replace(/\.[^.]+$/, '');
+      const zipped = buf[0] === 0x50 && buf[1] === 0x4b;
+      if (ext === 'xlsx' || ext === 'xlsm' || (ext === 'xls' && zipped)) sheets = await readXlsxSheets(buf);
+      else if (ext === 'xls' && isOle(buf)) {
+        try { sheets = readXlsSheets(buf); } catch (e) { throw new Error(/^This /.test(e.message) ? e.message : 'This .xls file could not be read. Open it in Excel and save it as .xlsx, then import it.'); }
+      } else if (ext === 'ods') sheets = await readOdsSheets(buf);
       else {
-        if (buf.includes(0)) throw new Error('This does not look like a text CSV file.');
-        sheets = [{ name: filename.replace(/\.csv$/i, ''), rows: parseCsv(buf.toString('utf8').replace(/^\uFEFF/, ''), { maxRows: 6000 }) }];
+        if (!looksLikeText(buf)) throw new Error(`This does not look like a ${ext === 'xls' ? 'readable Excel' : 'text table'} file.`);
+        const text = decodeText(buf);
+        if (/^\s*</.test(text)) sheets = readHtml(text).tables.map((rows, i) => ({ name: `${base} ${i + 1}`, rows }));
+        else sheets = [{ name: base, rows: parseCsv(text, { maxRows: 6000 }) }];
       }
     } catch (err) { throw new HttpError(400, err.message || 'Could not read this file.'); }
     let book;

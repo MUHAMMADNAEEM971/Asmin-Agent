@@ -493,7 +493,7 @@ export default {
 
     // ---------- import ----------
     function importDialog() {
-      const input = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true, 'data-testid': 'xp-import-file' });
+      const input = h('input', { type: 'file', accept: '.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.txt,.html,.htm', hidden: true, 'data-testid': 'xp-import-file' });
       const area = h('div', { class: 'xp-import' });
       let file = null; let data = null; let preview = null;
       const pick = h('button', { class: 'btn btn-outline file-drop xp-pick', type: 'button', onclick: () => input.click() },
@@ -560,7 +560,7 @@ export default {
         title: 'Import expenses', label: 'xp-import',
         body: [pick, input, area,
           h('details', { class: 'small xp-help' }, h('summary', {}, 'What can I import?'),
-            h('p', {}, 'Excel (.xlsx) or CSV with a heading row: Date, Details, Quantity (optional), Expense, Cash Received, Balance (optional). Several tables on one sheet, and several sheets, are all read.'),
+            h('p', {}, 'Excel (.xlsx or old .xls), OpenDocument (.ods), CSV, TSV, a text table or an HTML table, with a heading row: Date, Details, Quantity (optional), Expense, Cash Received, Balance (optional). Several tables on one sheet, and several sheets, are all read.'),
             h('p', {}, '"Balance" rows that only carry the balance forward are not counted as money. Total rows and rows without a date are listed and skipped. Importing the same file twice adds nothing the second time.'))],
         footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), go],
       });

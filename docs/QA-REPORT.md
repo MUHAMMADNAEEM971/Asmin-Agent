@@ -1,12 +1,13 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2027-01-01 · **Build:** branch `claude/admin-task-manager-prd` (release 13: final audit)
+**Date:** 2027-01-01 · **Build:** branch `claude/admin-task-manager-prd` (release 14: import every file type)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **110 / 110 passed** |
+| Unit tests (`node:test`) | **115 / 115 passed** |
+| End-to-end tests, release 14 (import every file type) | **1106 passed**, 1 timing fluke re-run clean (5/5 alone, 107/107 whole file) |
 | End-to-end tests (Playwright), release 13 (final audit) | **1089 passed, 0 failed**, 112 skipped on purpose |
 | Database upgrade v12 → v13 | Accounts and tasks kept, `before-v13` backup written, new table added |
 | End-to-end tests, release 12 (bell alerts) | 1035 passed, 0 failed |
@@ -214,6 +215,10 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Bills: overdue and due-soon totals, mark paid and undo; view-only Expenses access can see but not change bills.
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
+
+### Release 14: import every file type (`import-formats.spec.js`, `tests/unit/import-formats.test.js`)
+- ✅ Real files made with LibreOffice: `.xls`, `.ods`, Excel 2003 XML → the same table with real dates; `.doc`, `.rtf`, `.odt`, `.html`, `.pptx` lists → tasks (headings skipped where marked); tables in `.doc`/`.html` → table imports; generic XML, `.eml`, UTF-16, Excel "Unicode text", Windows-1252 and other text files. Expenses import reads `.xls` and `.ods` cash books. The import page imports an `.xls`, a `.doc` and a `.pptx` end to end; the duplicate check still works.
+- ⛔ Photos, archives, programs, Apple files, Outlook `.msg`, old `.ppt`, damaged or fake `.xls`/`.doc`, binary junk, XML without records refused with a clear message; a plain list with commas never becomes a table; Expenses refuses images and fake spreadsheets.
 
 ### Release 13: final audit (`asset-repairs.spec.js`, `finance-extras.spec.js`, `tests/unit/bill-files-years.test.js`)
 - ✅ Repairs: send for repair → under repair → finish with cost and result → available; history has both steps. Warranty filters "ends in 30 days" and "expired" show the right equipment.

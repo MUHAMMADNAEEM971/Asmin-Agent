@@ -93,6 +93,9 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - **Vendors:** suppliers, technicians and utility companies, with contacts.
 - **Announcements:** shown on everyone's Home until they press "Got it" or the end date passes.
 
+**Import from almost any file**
+- Tasks: Excel (.xlsx, old .xls), CSV/TSV, OpenDocument (.ods, .odt), Word (.docx, old .doc), PDF, PowerPoint (.pptx), RTF, HTML, XML, JSON, email (.eml), calendar (.ics) and any text file. Expenses: Excel (.xlsx, .xls), OpenDocument, CSV/TSV, text and HTML tables.
+
 **Bell alerts**
 - The bell warns about warranties ending (30 and 7 days before, and when ended), supplies at their reorder level, and bills due (3 days before, on the day, overdue; only for people with Expenses access). Each alert is sent once; admins switch each type on or off in Settings.
 

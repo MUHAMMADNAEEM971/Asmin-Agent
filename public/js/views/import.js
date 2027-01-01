@@ -5,7 +5,6 @@ import { get, post } from '../api.js';
 import { state, emit } from '../state.js';
 import { toast, toastError, field } from '../ui.js';
 
-const ACCEPT = '.csv,.tsv,.txt,.md,.xlsx,.xlsm,.json,.ics,.docx,.pdf';
 const MAX_BYTES = 10 * 1024 * 1024;
 export const EXPORTS = [
   { format: 'xlsx', name: 'Excel', ext: '.xlsx', desc: 'Spreadsheet with filters. Opens in Excel, Google Sheets, Numbers.', icon: 'table' },
@@ -29,7 +28,7 @@ export default {
   title: 'Import & export',
   async render(el) {
     el.append(h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Import & export'),
-      h('div', { class: 'muted small' }, 'Excel, CSV, PDF, Word, text, JSON and calendar files.'))));
+      h('div', { class: 'muted small' }, 'Almost any file with a list: spreadsheets, documents, PDF, slides, web pages, email and text.'))));
     const importCard = h('section', { class: 'card card-pad import-card', 'aria-labelledby': 'imp-h' });
     el.append(importCard, exportSection());
     startImport(importCard);
@@ -54,11 +53,11 @@ function exportSection() {
 }
 
 function startImport(card) {
-  const fileInput = h('input', { type: 'file', accept: ACCEPT, class: 'sr-only', id: 'imp-file', 'data-testid': 'import-file' });
+  const fileInput = h('input', { type: 'file', class: 'sr-only', id: 'imp-file', 'data-testid': 'import-file' });
   const status = h('p', { class: 'muted small', role: 'status', 'aria-live': 'polite' });
   const drop = h('label', { class: 'dropzone', for: 'imp-file', 'data-testid': 'dropzone' },
     icon('upload'), h('b', {}, 'Choose a file or drop it here'),
-    h('span', { class: 'muted small' }, 'Excel (.xlsx), CSV, TSV, PDF, Word (.docx), TXT, Markdown, JSON, calendar (.ics). Up to 10 MB, 2,000 rows.'));
+    h('span', { class: 'muted small' }, 'Excel (.xlsx, .xls), CSV, TSV, OpenDocument (.ods, .odt), Word (.docx, .doc), PDF, PowerPoint (.pptx), RTF, HTML, XML, JSON, email (.eml), calendar (.ics) and any text file. Up to 10 MB, 2,000 rows.'));
   card.replaceChildren(
     h('div', { class: 'section-title' }, h('h2', { id: 'imp-h' }, icon('upload'), 'Import tasks'),
       h('div', { class: 'row-gap' },

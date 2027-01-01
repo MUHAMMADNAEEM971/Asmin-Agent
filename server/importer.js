@@ -1,8 +1,10 @@
-// Import tasks from CSV, TSV, Excel (.xlsx), JSON, plain text, Markdown, PDF, Word (.docx) and iCalendar (.ics).
+// Import tasks from CSV, TSV, Excel (.xlsx, .xls), OpenDocument (.ods, .odt), JSON, XML, plain text in any
+// encoding, Markdown, PDF, Word (.docx, .doc), RTF, HTML, PowerPoint (.pptx), email (.eml) and iCalendar (.ics).
 // Step 1 parseFile(): turn any file into either a table (columns + rows) or a list of records.
 // Step 2 normalizeRow(): map one row to a clean task, with errors and warnings for the preview.
 // Nothing is written here; app.js validates again and inserts everything in one transaction.
 import { readXlsx, excelSerialToDate, loadZip } from './xlsx.js';
+import { decodeText, looksLikeText, tabTable, isOle, readXls, readDoc, readOds, readOdt, readPptx, readRtf, readHtml, readXml, readEml } from './importFormats.js';
 import { parseQuickAdd } from '../public/js/quickadd.js';
 import { STATUSES, PRIORITIES, CATEGORIES, RECURRENCES, REMINDERS, isValidDate, isValidTime } from './tasks.js';
 
@@ -220,8 +222,9 @@ async function parseDocx(buffer) {
   if (best && best.length >= 2 && Object.keys(guessMapping(best[0])).length) return tableFrom(best);
   const paragraphs = [...xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].map((p) => {
     const isList = /<w:numPr>/.test(p[0]);
+    const isHeading = /<w:pStyle w:val="(Title|Heading\d|Subtitle)"/i.test(p[0]);
     const t = text(p[0]);
-    return isList && t ? `- ${t}` : t;
+    return t && isHeading ? `# ${t}` : isList && t ? `- ${t}` : t;
   });
   return linesToRecords(paragraphs.join('\n'));
 }
@@ -261,11 +264,54 @@ function jsonToTable(list) {
   return { kind: 'table', columns, rows: objects.map((o) => columns.map((c) => cellOf(o[c]))) };
 }
 
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'bmp', 'tif', 'tiff', 'svg']);
+const ARCHIVE_EXT = new Set(['zip', 'rar', '7z', 'gz', 'tar']);
+// Programs, media and fonts never hold a task list: refuse them even if their bytes look like text.
+const NEVER_EXT = new Set(['exe', 'dll', 'msi', 'com', 'scr', 'bat', 'cmd', 'ps1', 'vbs', 'apk', 'dmg', 'iso', 'bin', 'so', 'jar', 'class', 'app', 'mp3', 'mp4', 'wav', 'avi', 'mov', 'mkv', 'm4a', 'ttf', 'otf', 'woff', 'woff2', 'db', 'sqlite']);
+/** Old Office files: a damaged or odd file gives a clear message, not an internal error. */
+const oldOffice = (fn, kind) => {
+  try { return fn(); } catch (err) {
+    if (/^This /.test(err.message)) throw err;
+    throw new Error(`This ${kind} file could not be read. It may be damaged. Open it and save it as ${kind === '.xls' ? '.xlsx or CSV' : '.docx or PDF'}, then import it.`);
+  }
+};
+const APPLE_EXT = { numbers: 'Numbers: File → Export To → Excel or CSV', pages: 'Pages: File → Export To → Word or PDF', key: 'Keynote: File → Export To → PDF' };
+// Is this a table of tasks? Its first row must look like a header: short cells, no quick-add marks
+// (!high #tag @name [ ]), and at least one column named exactly like a task field (Task, Due, Owner...).
+const mapsToTask = (rows) => {
+  if (!rows || rows.length < 2) return false;
+  const head = rows[0].map((c) => String(c ?? '').trim());
+  if (head.some((c) => c.length > 40 || /(^|\s)[!#@]\w|\[\s?[xX✓]?\]/.test(c))) return false;
+  const exact = new Set(Object.values(SYNONYMS).flat());
+  const hits = head.filter((c) => exact.has(norm(c))).length;
+  return hits >= Math.ceil(head.length / 2) && (head.length > 2 || hits === head.length);
+};
+const table = (rows, what) => {
+  if (!rows || rows.length < 2) throw new Error(`The ${what} needs a header row and at least one task row.`);
+  return tableFrom(rows);
+};
+/** Text: a tab-separated table (Excel "Text" / "Unicode text" export), a comma/semicolon table with task headers, or lines. */
+function fromText(raw) {
+  // Word and RTF lists arrive as "•<tab>text": make them ordinary list lines.
+  const text = raw.replace(/^[ \t]*[•·▪◦‣\uF0B7\uF0A7o§-][ \t]*\t+/gm, '- ');
+  const tabs = tabTable(text);
+  if (mapsToTask(tabs)) return tableFrom(tabs);
+  const first = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '';
+  if (/[,;]/.test(first)) { const rows = parseCsv(text); if (rows.length >= 2 && rows[0].length >= 2 && mapsToTask(rows)) return tableFrom(rows); }
+  return linesToRecords(text);
+}
+/** A document with tables and text: the biggest task table wins, otherwise the text lines. */
+const tablesOrText = (tables, text) => {
+  const best = [...tables].sort((x, y) => y.length - x.length).find(mapsToTask);
+  return best ? tableFrom(best) : linesToRecords(text);
+};
+
 export async function parseFile(filename, buffer) {
   const ext = (/\.([a-z0-9]+)$/i.exec(filename || '')?.[1] ?? '').toLowerCase();
   if (buffer.length > MAX_FILE_BYTES) throw new Error('The file is larger than 10 MB.');
   if (!buffer.length) throw new Error('The file is empty.');
-  const asText = () => buffer.toString('utf8');
+  const asText = () => decodeText(buffer);
+  const zipped = buffer[0] === 0x50 && buffer[1] === 0x4b;
   let out;
   switch (ext) {
     case 'csv': case 'tsv': {
@@ -274,27 +320,70 @@ export async function parseFile(filename, buffer) {
       out = tableFrom(rows);
       break;
     }
-    case 'xlsx': case 'xlsm': {
-      const rows = await readXlsx(buffer);
-      if (rows.length < 2) throw new Error('The spreadsheet needs a header row and at least one task row.');
-      out = tableFrom(rows);
+    case 'xlsx': case 'xlsm': case 'xltx': case 'xltm':
+      out = table(await readXlsx(buffer), 'spreadsheet');
       break;
-    }
-    case 'xls': throw new Error('Old Excel files (.xls) are not supported. In Excel choose File → Save As → Excel Workbook (.xlsx) or CSV, then import that file.');
+    case 'xls': case 'xlt':
+      // Many ".xls" files are really HTML, XML or text tables saved by other programs.
+      if (isOle(buffer)) out = table(oldOffice(() => readXls(buffer), '.xls'), 'spreadsheet');
+      else if (zipped) out = table(await readXlsx(buffer), 'spreadsheet');
+      else if (/^\s*</.test(asText())) { const t = asText(); out = /<\?xml|urn:schemas-microsoft-com:office:spreadsheet/.test(t) && !/<table\b/i.test(t) ? table(readXml(t), 'spreadsheet') : tablesOrText(readHtml(t).tables, readHtml(t).text); }
+      else {
+        const t = looksLikeText(buffer) ? fromText(asText()) : null;
+        if (t?.kind !== 'table') throw new Error('This .xls file could not be read. Open it in Excel and save it as .xlsx or CSV, then import it.');
+        out = t;
+      }
+      break;
+    case 'ods': case 'ots': case 'fods':
+      out = table(ext === 'fods' ? readXml(asText()) : await readOds(buffer), 'spreadsheet');
+      break;
     case 'json': {
       let data;
       try { data = JSON.parse(asText().replace(/^\uFEFF/, '')); } catch { throw new Error('This JSON file is not valid.'); }
-      const list = Array.isArray(data) ? data : Array.isArray(data?.tasks) ? data.tasks : null;
+      const list = Array.isArray(data) ? data : Array.isArray(data?.tasks) ? data.tasks
+        : data && typeof data === 'object' ? Object.values(data).find((v) => Array.isArray(v) && v.some((x) => x && typeof x === 'object')) : null;
       if (!list || !list.length) throw new Error('JSON must be a list of tasks, or an object with a "tasks" list.');
-      out = jsonToTable(list);
+      out = jsonToTable(list.map((x) => (typeof x === 'string' ? { title: x } : x)));
       break;
     }
-    case 'txt': case 'md': case 'markdown': case 'text': out = linesToRecords(asText()); break;
-    case 'ics': case 'ical': out = parseIcs(asText()); break;
-    case 'docx': out = await parseDocx(buffer); break;
-    case 'doc': throw new Error('Old Word files (.doc) are not supported. Save the document as .docx or PDF, then import it.');
+    case 'xml': {
+      const rows = readXml(asText());
+      if (!rows.length) throw new Error('No list of records was found in this XML file.');
+      out = tableFrom(rows);
+      break;
+    }
+    case 'md': case 'markdown': out = linesToRecords(asText()); break;
+    case 'ics': case 'ical': case 'ifb': case 'vcs': out = parseIcs(asText()); break;
+    case 'docx': case 'docm': case 'dotx': out = await parseDocx(buffer); break;
+    case 'doc': case 'dot':
+      if (isOle(buffer)) out = fromText(oldOffice(() => readDoc(buffer), '.doc'));
+      else if (/^\s*\{\\rtf/.test(buffer.subarray(0, 20).toString('latin1'))) out = fromText(readRtf(buffer.toString('latin1')));
+      else if (zipped) out = await parseDocx(buffer);
+      else if (looksLikeText(buffer)) { const t = asText(); out = /^\s*</.test(t) ? tablesOrText(readHtml(t).tables, readHtml(t).text) : fromText(t); }
+      else throw new Error('This .doc file could not be read. Open it in Word and save it as .docx or PDF, then import it.');
+      break;
+    case 'rtf': out = fromText(readRtf(buffer.toString('latin1'))); break;
+    case 'odt': case 'ott': { const d = await readOdt(buffer); out = tablesOrText(d.tables, d.text); break; }
+    case 'pptx': case 'pptm': case 'ppsx': out = linesToRecords(await readPptx(buffer)); break;
+    case 'html': case 'htm': case 'xhtml': case 'mht': case 'mhtml': { const d = readHtml(asText()); out = tablesOrText(d.tables, d.text); break; }
+    case 'eml': case 'msg': {
+      if (ext === 'msg' && isOle(buffer)) throw new Error('Outlook .msg files cannot be read. In Outlook, save the email as .eml or copy its text into a .txt file, then import it.');
+      const { subject, body } = readEml(asText());
+      const fromBody = body ? linesToRecords(body) : { kind: 'records', format: 'lines', records: [] };
+      out = fromBody.records.length ? fromBody : { kind: 'records', format: 'lines', records: subject ? [{ line: subject }] : [] };
+      break;
+    }
     case 'pdf': out = await parsePdf(buffer); break;
-    default: throw new Error('This file type is not supported. Use CSV, Excel (.xlsx), JSON, TXT, Markdown, PDF, Word (.docx) or calendar (.ics).');
+    case 'ppt': throw new Error('Old PowerPoint files (.ppt) cannot be read. Save the file as .pptx or PDF, then import it.');
+    default: {
+      if (IMAGE_EXT.has(ext)) throw new Error('Photos and scanned images cannot be read as text. Type the list into a text file, or export it from its app as Excel, CSV, Word or PDF.');
+      if (NEVER_EXT.has(ext)) throw new Error('This file type cannot hold a task list. Use Excel, CSV, Word, PDF, OpenDocument, PowerPoint, RTF, HTML, XML, JSON, email, calendar or any text file.');
+      if (ARCHIVE_EXT.has(ext)) throw new Error('Archives cannot be imported. Unzip it first and import the file inside.');
+      if (APPLE_EXT[ext]) throw new Error(`Apple ${APPLE_EXT[ext]}, then import that file.`);
+      // Any other file that is plain text (TXT, LOG, YAML, notes...) is read line by line.
+      if (looksLikeText(buffer)) { out = fromText(asText()); break; }
+      throw new Error('This file type cannot be read. Use Excel, CSV, Word, PDF, OpenDocument, PowerPoint, RTF, HTML, XML, JSON, email, calendar or any text file.');
+    }
   }
   const count = out.kind === 'table' ? out.rows.length : out.records.length;
   if (!count) throw new Error('No tasks were found in this file.');

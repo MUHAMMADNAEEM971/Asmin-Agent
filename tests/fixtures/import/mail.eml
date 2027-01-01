@@ -1,0 +1,20 @@
+From: Manager <m@example.test>
+To: Admin <a@example.test>
+Subject: =?UTF-8?Q?Tasks_for_next_week?=
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+- Renew office internet
+- Buy printer toner =E2=80=93 two cartridges
+
+--=20
+Manager
+--b1
+Content-Type: text/html; charset=utf-8
+
+<ul><li>Renew office internet</li></ul>
+--b1--
