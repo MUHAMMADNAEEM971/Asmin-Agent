@@ -93,6 +93,9 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - **Vendors:** suppliers, technicians and utility companies, with contacts.
 - **Announcements:** shown on everyone's Home until they press "Got it" or the end date passes.
 
+**Bell alerts**
+- The bell warns about warranties ending (30 and 7 days before, and when ended), supplies at their reorder level, and bills due (3 days before, on the day, overdue; only for people with Expenses access). Each alert is sent once; admins switch each type on or off in Settings.
+
 **Automatic reports**
 - Daily, Weekly and Monthly office reports made on a schedule you choose (Reports → Automatic reports): tasks, spending, bills, office requests, equipment, stock and people in one report, saved as **PDF and Excel**. Recipients get a bell notice and see it on the dashboard; with email set up they also get the PDF by email. Make a report now for the last day, week, month or any dates.
 

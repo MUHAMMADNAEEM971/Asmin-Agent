@@ -321,7 +321,7 @@ export function openDb(dbPath) {
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
 // Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -374,6 +374,8 @@ function migrate(db, dbPath) {
   db.exec(OFFICE);
   // Version 11: automatic reports (schedules and saved report snapshots). New tables only.
   db.exec(AUTO_REPORTS);
+  // Version 12: bell alerts already sent (warranties, low stock, bills). New table only.
+  db.exec(ALERT_LOG);
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
@@ -556,6 +558,19 @@ const AUTO_REPORTS = `
     BEGIN SELECT RAISE(ABORT, 'a saved report cannot be changed'); END;
   CREATE TRIGGER IF NOT EXISTS report_runs_no_delete BEFORE DELETE ON report_runs
     BEGIN SELECT RAISE(ABORT, 'saved reports are only hidden, never deleted'); END;
+`;
+
+const ALERT_LOG = `
+  -- One row per alert sent, so each warranty stage, low-stock spell and bill stage is announced once.
+  CREATE TABLE IF NOT EXISTS alert_log (
+    key         TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('warranty','stock','bill')),
+    created_at  INTEGER NOT NULL
+  );
+  CREATE TRIGGER IF NOT EXISTS alert_log_no_update BEFORE UPDATE ON alert_log
+    BEGIN SELECT RAISE(ABORT, 'alert log is append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS alert_log_no_delete BEFORE DELETE ON alert_log
+    BEGIN SELECT RAISE(ABORT, 'alert log is append-only'); END;
 `;
 
 export const EMPLOYEE_STATUSES = ['active', 'probation', 'on_leave', 'resigned', 'terminated'];

@@ -133,6 +133,13 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - The account that did the first setup becomes **Super Admin**. Only a Super Admin can add, change, switch off or unlock other admins, so keep at least one other admin you trust, or keep your two-step backup codes safe.
 - After the update, check that `/api/version` still shows the same `data.id` (the live id is in `docs/HANDOFF.md`).
 
+## Updating to release 12 (bell alerts)
+
+Nothing to change in hPanel. The database goes to version 12 (one new table; a `.before-v12-` copy is saved first).
+
+- Alerts are on by default. Right after the update, the first check sends one grouped bell message per type for anything already due (for example "4 bills need paying: …").
+- An admin should open **Settings → Bell alerts** and change (or re-save) a switch once: that saves the office time zone, so "due tomorrow" counts in your local day. Until then dates use UTC (or the time zone of an automatic report schedule).
+
 ## Updating to release 11 (automatic reports)
 
 Nothing to change in hPanel. The database goes to version 11 (two new tables; a `.before-v11-` copy is saved first).

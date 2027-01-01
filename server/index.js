@@ -27,7 +27,7 @@ if (persistent) {
 }
 const mailer = mailerFromEnv();
 console.log(mailer ? `Password reset email: on (sending as ${mailer.from})` : 'Password reset email: off (set SMTP_HOST, SMTP_USER, SMTP_PASS to turn it on)');
-const { app, db, autoReports } = createApp({
+const { app, db, autoReports, alerts } = createApp({
   mailer,
   dbPath,
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
@@ -39,7 +39,10 @@ const starts = recordBoot(db);
 const backups = startDailyBackups(db, dbPath);
 // Automatic reports: check every 5 minutes, and once shortly after start so a report that fell due
 // while the app was stopped (hosts pause idle apps) is made as soon as it is back.
-const reportTick = () => { try { autoReports.tick(); } catch (err) { console.error('Report scheduler:', err); } };
+const reportTick = () => {
+  try { autoReports.tick(); } catch (err) { console.error('Report scheduler:', err); }
+  try { alerts.check(); } catch (err) { console.error('Bell alerts:', err); }
+};
 const reportTimer = setInterval(reportTick, 5 * 60 * 1000);
 reportTimer.unref();
 setTimeout(reportTick, 15 * 1000).unref();

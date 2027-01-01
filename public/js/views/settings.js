@@ -1,5 +1,5 @@
 import { h, icon, avatar, timeAgo, fmtDateTime } from '../dom.js';
-import { get, post, patch, del } from '../api.js';
+import { get, post, patch, put, del } from '../api.js';
 import { state, isManager, isAdmin, setOptions, roleName } from '../state.js';
 import { EXPORTS } from './import.js';
 import { setupWizard, backupCodesView } from '../twofa.js';
@@ -60,6 +60,7 @@ export default {
             h('a', { class: 'btn btn-outline btn-sm', href: '/api/export/tasks.json', download: '' }, icon('download'), 'Full backup (incl. trash)')),
           h('a', { class: 'btn btn-ghost btn-sm', href: '#/import' }, icon('upload'), 'Import tasks…')),
         listsSection(),
+        isManager() ? alertsSection() : null,
         isAdmin() ? storageSection() : null,
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Keyboard shortcuts'),
           h('div', {}, h('button', { class: 'btn btn-outline', type: 'button', onclick: showShortcuts }, icon('keyboard'), 'Show shortcuts')))));
@@ -244,6 +245,34 @@ export function installSection() {
 }
 
 /** Admins: where the data is kept, and whether it survived restarts and updates. */
+const ALERT_TYPES = [
+  ['warranty', 'Warranties ending', '30 days and 7 days before, and when it has ended. To admins and managers.'],
+  ['stock', 'Supplies running low', 'When an item reaches its reorder level; again after it is restocked and runs low. To admins and managers.'],
+  ['bills', 'Bills due', '3 days before, on the due date, and when overdue. To people with Expenses access.'],
+];
+function alertsSection() {
+  const sec = h('section', { class: 'card card-pad', style: 'display:grid;gap:10px', 'data-testid': 'alerts-section' }, h('h2', {}, 'Bell alerts'), h('div', { class: 'spinner' }));
+  const zone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
+  const draw = (cfg) => sec.replaceChildren(h('h2', {}, 'Bell alerts'),
+    h('p', { class: 'muted small' }, 'Opsly checks every few minutes and tells people in the bell once per stage, so nothing is repeated.'),
+    ...ALERT_TYPES.map(([k, label, hint]) => h('label', { class: 'switch-row' },
+      h('input', {
+        type: 'checkbox', checked: cfg[k], disabled: !cfg.canEdit, 'data-testid': `alert-${k}`,
+        onchange: async (e) => {
+          try {
+            const r = await put('/alerts/settings', { [k]: e.target.checked, timezone: zone });
+            const n = Object.values(r.sentNow).reduce((a, b) => a + b, 0);
+            toast(e.target.checked ? (n ? `${label}: on. ${n} alert${n === 1 ? '' : 's'} sent now.` : `${label}: on`) : `${label}: off`, { type: 'success' });
+            draw(r);
+          } catch (err) { toastError(err); e.target.checked = !e.target.checked; }
+        },
+      }),
+      h('span', {}, h('b', {}, label), h('span', { class: 'muted small', style: 'display:block' }, hint)))),
+    h('p', { class: 'muted small' }, cfg.canEdit ? `Dates use ${cfg.timezone}.` : 'Only an admin can change these.'));
+  get('/alerts/settings').then(draw).catch((err) => sec.replaceChildren(h('h2', {}, 'Bell alerts'), h('p', { class: 'field-error' }, err.message)));
+  return sec;
+}
+
 function storageSection() {
   const sec = h('section', { class: 'card card-pad', style: 'display:grid;gap:10px', 'data-testid': 'storage-section' }, h('h2', {}, 'Data storage'), h('div', { class: 'spinner' }));
   get('/system/storage').then((s) => {

@@ -33,6 +33,7 @@ import { mountSupplies } from './routes/supplies.js';
 import { mountBills } from './routes/bills.js';
 import { mountAnnouncements } from './routes/announcements.js';
 import { mountAutoReports } from './routes/autoReports.js';
+import { mountAlerts } from './routes/alerts.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -84,6 +85,12 @@ export function createApp({
   app.use('/api/tasks/:id/attachments', express.json({ limit: '15mb' }));
   app.use(['/api/expenses/import/preview', '/api/expenses/import/commit', '/api/expenses/:id/receipts'], express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '100kb' }));
+  // After a stock or bill change succeeds, check bell alerts at once (low stock, bills due).
+  let alertCheck = null;
+  app.use(['/api/supplies', '/api/bills'], (req, res, next) => {
+    if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 300 && alertCheck) { try { alertCheck(); } catch (err) { console.error('Bell alerts:', err); } } });
+    next();
+  });
 
   // ---------- helpers ----------
   // Same-origin check by host name and port. The scheme is not compared, because
@@ -881,6 +888,8 @@ export function createApp({
   mountBills(app, { db, audit, wrap: awrap, requireAuth, tx, now });
   mountAnnouncements(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify });
   const autoReports = mountAutoReports(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify, mailer, appOrigin });
+  const alerts = mountAlerts(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify, tx });
+  alertCheck = () => alerts.check();
 
   // ---------- audit log ----------
   app.get('/api/audit', requireAuth, requireRole('admin'), wrap((req, res) => {
@@ -1079,5 +1088,5 @@ export function createApp({
     res.status(500).json({ error: 'Something went wrong on our side. Your data is safe; please try again.' });
   });
 
-  return { app, db, autoReports };
+  return { app, db, autoReports, alerts };
 }
