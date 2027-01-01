@@ -321,7 +321,7 @@ export function openDb(dbPath) {
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
 // Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -364,6 +364,12 @@ function migrate(db, dbPath) {
   addColumns(db, 'sessions', { remember: 'INTEGER NOT NULL DEFAULT 0' });
   // Version 8: employees and assets (new tables only).
   db.exec(PEOPLE_AND_ASSETS);
+  // Version 9: Super Admin (the owner account). The person who set Opsly up (the earliest active admin)
+  // becomes the first one, so an existing company keeps exactly the control it had.
+  addColumns(db, 'users', { super_admin: 'INTEGER NOT NULL DEFAULT 0' });
+  if (!db.prepare('SELECT 1 FROM users WHERE super_admin = 1').get()) {
+    db.prepare("UPDATE users SET super_admin = 1 WHERE id = (SELECT id FROM users WHERE role = 'admin' AND active = 1 ORDER BY created_at, id LIMIT 1)").run();
+  }
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }

@@ -1,6 +1,6 @@
-import { h, icon, avatar } from '../dom.js';
-import { get, post, patch } from '../api.js';
-import { state, isManager, isAdmin, setOptions } from '../state.js';
+import { h, icon, avatar, timeAgo, fmtDateTime } from '../dom.js';
+import { get, post, patch, del } from '../api.js';
+import { state, isManager, isAdmin, setOptions, roleName } from '../state.js';
 import { EXPORTS } from './import.js';
 import { setupWizard, backupCodesView } from '../twofa.js';
 import { toast, toastError, setFieldError, field, modal } from '../ui.js';
@@ -42,7 +42,7 @@ export default {
       h('div', { class: 'page-head' }, h('h1', {}, 'Settings')),
       h('div', { style: 'display:grid;gap:16px;max-width:720px;grid-template-columns:minmax(0,1fr)' },
         h('section', { class: 'card card-pad', style: 'display:flex;gap:14px;align-items:center;flex-wrap:wrap' }, avatar(me, 'avatar-lg'),
-          h('div', { style: 'flex:1;min-width:160px' }, h('h2', {}, me.name), h('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, me.email), h('span', { class: 'chip chip-brand' }, me.role)),
+          h('div', { style: 'flex:1;min-width:160px' }, h('h2', {}, me.name), h('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, me.email), h('span', { class: 'chip chip-brand' }, roleName(me))),
           h('button', { class: 'btn btn-outline', type: 'button', onclick: signOut }, icon('logout'), 'Sign out')),
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Appearance'), themeSeg),
         installSection(),
@@ -52,6 +52,7 @@ export default {
             field('New password', nxt, nxtRules.el)),
           h('div', {}, pwBtn)),
         twoFactorSection(),
+        devicesSection(),
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Backup & export'),
           h('p', { class: 'muted', style: 'margin:0' }, 'Download a copy of all tasks at any time, in any format. To bring tasks in, use Import & export.'),
           h('div', { class: 'row-gap' },
@@ -64,6 +65,36 @@ export default {
           h('div', {}, h('button', { class: 'btn btn-outline', type: 'button', onclick: showShortcuts }, icon('keyboard'), 'Show shortcuts')))));
   },
 };
+
+/** Your signed-in devices (sign out one or all others) and your last sign-ins, so you can spot anything odd. */
+function devicesSection() {
+  const sec = h('section', { class: 'card card-pad', style: 'display:grid;gap:12px', 'data-testid': 'devices-section' }, h('h2', {}, 'Where you are signed in'), h('div', { class: 'spinner' }));
+  const draw = async () => {
+    let sessions; let logins;
+    try { [sessions, logins] = await Promise.all([get('/me/sessions'), get('/me/logins')]); } catch (err) { sec.replaceChildren(h('h2', {}, 'Where you are signed in'), h('p', { class: 'field-error' }, err.message)); return; }
+    const others = sessions.filter((s) => !s.current).length;
+    const list = h('ul', { class: 'rec-list', 'data-testid': 'my-devices' }, sessions.map((s) => h('li', { 'data-current': String(s.current) },
+      h('span', {}, h('b', {}, s.device), s.current ? h('span', { class: 'chip chip-brand', style: 'margin-left:6px' }, 'This device') : null,
+        h('div', { class: 'muted small' }, `${s.ip ?? 'unknown address'} · active ${timeAgo(s.last_seen)}${s.remember ? ' · kept signed in' : ''}`)),
+      s.current ? null : h('button', {
+        class: 'btn btn-sm btn-outline', type: 'button', 'aria-label': `Sign out ${s.device}`,
+        onclick: async () => { try { await del(`/me/sessions/${s.id}`); toast(`${s.device} signed out`, { type: 'success' }); } catch (err) { toastError(err); } draw(); },
+      }, 'Sign out'))));
+    const signOutOthers = others ? h('button', {
+      class: 'btn btn-outline', type: 'button', 'data-testid': 'sign-out-others',
+      onclick: async () => { try { const r = await post('/me/sessions/sign-out-others'); toast(`Signed out of ${r.signedOut} other device${r.signedOut === 1 ? '' : 's'}`, { type: 'success' }); } catch (err) { toastError(err); } draw(); },
+    }, icon('logout'), 'Sign out all other devices') : null;
+    const recent = logins.slice(0, 8);
+    sec.replaceChildren(h('h2', {}, 'Where you are signed in'), list, signOutOthers,
+      h('details', { 'data-testid': 'my-logins' }, h('summary', {}, 'Recent sign-ins'),
+        recent.length ? h('ul', { class: 'rec-list' }, recent.map((r) => h('li', {},
+          h('span', {}, h('b', { class: r.ok ? '' : 'warn-text' }, r.result), ` · ${r.device}`, r.reason ? h('span', { class: 'muted' }, ` · ${r.reason}`) : null),
+          h('span', { class: 'muted small' }, `${fmtDateTime(r.at)} · ${r.ip ?? ''}`)))) : h('p', { class: 'muted small' }, 'No sign-ins recorded yet.'),
+        h('p', { class: 'muted small' }, 'Something you do not recognise? Change your password above: that signs out every other device.')));
+  };
+  draw();
+  return sec;
+}
 
 /** Admins and managers can rename or archive the dropdown lists (categories, departments, locations). */
 function listsSection() {

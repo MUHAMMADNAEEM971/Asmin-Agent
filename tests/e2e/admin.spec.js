@@ -52,7 +52,7 @@ test.describe('People', () => {
     await expect(userRow.getByRole('combobox', { name: /^Role for/ })).toHaveValue('manager');
 
     await userRow.getByRole('combobox', { name: /^Role for/ }).selectOption('member');
-    await expect(page.locator('.toast').filter({ hasText: 'is now member' })).toBeVisible();
+    await expect(page.locator('.toast').filter({ hasText: 'is now Employee' })).toBeVisible();
 
     await userRow.getByRole('button', { name: 'Deactivate' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();

@@ -27,6 +27,7 @@ import { mountSystem } from './routes/system.js';
 import { mountEmployees } from './routes/employees.js';
 import { mountAssets } from './routes/assets.js';
 import { mountDashboard } from './routes/dashboard.js';
+import { mountSecurity } from './routes/security.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -94,8 +95,10 @@ export function createApp({
   }
 
   const now = () => Date.now();
-  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, twoFactor: !!u.totp_enabled,
+  const publicUser = (u) => u && { id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, superAdmin: !!u.super_admin && u.role === 'admin', locked: u.locked_until > now(), twoFactor: !!u.totp_enabled,
     expenseAccess: expenseAccess(u), expenseAccessSet: u.expense_access ?? null };
+
+  const sessionAlive = (s, t) => s.expires_at > t && s.last_seen + (s.remember ? rememberIdleMs : idleTimeoutMs) > t;
 
   function audit(req, action, target = null, details = {}, user = req.user) {
     db.prepare(`INSERT INTO audit_log (user_id, user_email, action, target, details, ip, user_agent, created_at)
@@ -129,7 +132,7 @@ export function createApp({
     if (token) {
       const s = db.prepare('SELECT * FROM sessions WHERE token_hash = ?').get(sha256(token));
       const t = now();
-      if (s && s.expires_at > t && s.last_seen + (s.remember ? rememberIdleMs : idleTimeoutMs) > t) {
+      if (s && sessionAlive(s, t)) {
         const u = db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id);
         if (u && u.active) {
           req.user = u;
@@ -200,7 +203,7 @@ export function createApp({
     const { name, email } = validateUserInput(req.body ?? {});
     const user = tx(db, () => {
       if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) throw new HttpError(409, 'Setup is already complete. Please sign in.');
-      const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at) VALUES (?,?,?,?,?)')
+      const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at, super_admin) VALUES (?,?,?,?,?,1)')
         .run(email, name, hashPassword(req.body.password), 'admin', now());
       return db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));
     });
@@ -295,6 +298,16 @@ export function createApp({
     return v;
   }
 
+  // Super Admin (the owner): only they may add, promote, demote, switch off or reset the password of an
+  // admin, and there is always at least one active Super Admin. Admins manage managers and employees.
+  const isSuper = (u) => Boolean(u?.super_admin) && u.role === 'admin';
+  const superCount = () => db.prepare("SELECT COUNT(*) AS n FROM users WHERE super_admin = 1 AND role = 'admin' AND active = 1").get().n;
+  function requireSuperFor(req, what) {
+    if (isSuper(req.user)) return;
+    audit(req, 'access.denied', req.originalUrl, { method: req.method, needs: 'super_admin' });
+    throw new HttpError(403, `Only a Super Admin can ${what}.`);
+  }
+
   app.get('/api/users', requireAuth, (req, res) => {
     res.json(db.prepare('SELECT * FROM users ORDER BY active DESC, name COLLATE NOCASE').all().map(publicUser));
   });
@@ -305,6 +318,7 @@ export function createApp({
     if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) {
       throw new HttpError(409, 'A user with this email already exists.', { field: 'email' });
     }
+    if (role === 'admin') requireSuperFor(req, 'add an admin');
     const access = expenseAccessInput(req.body?.expense_access);
     const requestId = req.body?.access_request_id;
     const { u, request } = tx(db, () => {
@@ -335,7 +349,14 @@ export function createApp({
     if (id === req.user.id && (patch.role && patch.role !== 'admin' || patch.active === 0)) {
       throw new HttpError(400, 'You cannot remove your own admin access or deactivate yourself.');
     }
+    const touchesAdmin = (target.role === 'admin' && (patch.role !== undefined && patch.role !== 'admin' || patch.active !== undefined))
+      || (patch.role === 'admin' && target.role !== 'admin');
+    if (touchesAdmin) requireSuperFor(req, 'change or switch off an admin');
+    if (isSuper(target) && id !== req.user.id && (patch.name !== undefined)) requireSuperFor(req, 'rename a Super Admin');
     tx(db, () => {
+      const losesSuper = isSuper(target) && target.active && ((patch.role && patch.role !== 'admin') || patch.active === 0);
+      if (losesSuper && superCount() <= 1) throw new HttpError(400, 'There must always be at least one active Super Admin. Make someone else Super Admin first.');
+      if (patch.role && patch.role !== 'admin' && target.super_admin) patch.super_admin = 0;
       const losesAdmin = target.role === 'admin' && target.active && ((patch.role && patch.role !== 'admin') || patch.active === 0);
       if (losesAdmin && db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1").get().n <= 1) {
         throw new HttpError(400, 'There must always be at least one active admin.');
@@ -354,12 +375,32 @@ export function createApp({
     const id = Number(req.params.id);
     const target = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
     if (!target) throw new HttpError(404, 'User not found.');
+    if (target.role === 'admin' && target.id !== req.user.id) requireSuperFor(req, "reset an admin's password");
     const p = passwordProblem(req.body?.password, target.email);
     if (p) throw new HttpError(400, p, { field: 'password' });
     db.prepare('UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = 0 WHERE id = ?').run(hashPassword(req.body.password), id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     audit(req, 'user.password_reset', `user:${id}`);
     res.json({ ok: true });
+  }));
+
+  // Give or take away Super Admin. Only Super Admins; the person must be an active admin; never the last one.
+  app.post('/api/users/:id/super-admin', requireAuth, requireRole('admin'), wrap((req, res) => {
+    requireSuperFor(req, 'give or remove Super Admin');
+    const id = Number(req.params.id);
+    const grant = req.body?.grant === true;
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    if (!target) throw new HttpError(404, 'User not found.');
+    tx(db, () => {
+      if (grant) {
+        if (target.role !== 'admin' || !target.active) throw new HttpError(400, 'Only an active admin can be made Super Admin. Change their role to Admin first.');
+      } else if (target.super_admin && superCount() <= 1) {
+        throw new HttpError(400, 'There must always be at least one active Super Admin. Make someone else Super Admin first.');
+      }
+      db.prepare('UPDATE users SET super_admin = ? WHERE id = ?').run(grant ? 1 : 0, id);
+    });
+    audit(req, grant ? 'user.super_admin_granted' : 'user.super_admin_removed', `user:${id}`);
+    res.json(publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id)));
   }));
 
   // ---------- dropdown options (custom categories, departments, locations) ----------
@@ -829,6 +870,7 @@ export function createApp({
   mountEmployees(app, { db, dir: attachmentsDir, audit, wrap: awrap, requireAuth, tx, now });
   mountAssets(app, { db, audit, wrap: awrap, requireAuth, tx, now });
   mountDashboard(app, { db, wrap, requireAuth, requireRole, now });
+  mountSecurity(app, { db, audit, wrap, awrap, requireAuth, requireRole, now, sessionAlive });
 
   // ---------- audit log ----------
   app.get('/api/audit', requireAuth, requireRole('admin'), wrap((req, res) => {

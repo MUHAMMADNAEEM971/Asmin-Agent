@@ -70,10 +70,11 @@ export function formDialog({ title, label, fields, submitLabel = 'Save', submit,
 }
 
 /** "Export" button with Excel / PDF / CSV, each a plain download link built by urlFor(format). */
-export function exportButton(urlFor, { label = 'Export', testid = 'export' } = {}) {
+export function exportButton(urlFor, { label = 'Export', testid = 'export', formats = ['xlsx', 'pdf', 'csv'] } = {}) {
+  const NAMES = { xlsx: 'Excel (.xlsx)', pdf: 'PDF', csv: 'CSV' };
   const btn = h('button', {
     class: 'btn btn-outline', type: 'button', 'data-testid': testid, 'aria-haspopup': 'menu',
-    onclick: () => popupMenu(btn, [['xlsx', 'Excel (.xlsx)'], ['pdf', 'PDF'], ['csv', 'CSV']].map(([f, l]) => ({
+    onclick: () => popupMenu(btn, formats.map((f) => [f, NAMES[f]]).map(([f, l]) => ({
       label: l, icon: 'download',
       onClick: () => { const a = h('a', { href: urlFor(f), download: '' }); document.body.append(a); a.click(); a.remove(); toast('Download started'); },
     }))),

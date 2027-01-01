@@ -2,7 +2,7 @@
 import { h, icon, avatar, PRIORITY_LABEL, CATEGORY_LABEL, RECURRENCE_LABEL, dueInfo, fmtTime } from './dom.js';
 import { notificationBell } from './notifications.js';
 import { post } from './api.js';
-import { state, emit, isAdmin, isManager } from './state.js';
+import { state, emit, isAdmin, isManager, roleName } from './state.js';
 import { parseQuickAdd } from './quickadd.js';
 import { toast, toastError, modal, sheet } from './ui.js';
 
@@ -22,6 +22,7 @@ export const NAV = [
   { section: 'Admin' },
   { path: '/trash', label: 'Trash', icon: 'trash' },
   { path: '/users', label: 'People', icon: 'users', admin: true },
+  { path: '/security', label: 'Security', icon: 'lock', admin: true },
   { path: '/audit', label: 'Audit log', icon: 'shield', admin: true },
   { path: '/settings', label: 'Settings', icon: 'settings' },
 ];
@@ -150,7 +151,7 @@ export function buildShell({ navigate, newTask, openTask }) {
     h('a', { class: 'brand', href: '#/home' }, h('span', { class: 'brand-mark' }, icon('check')), 'Opsly'),
     visible.map((n) => (n.section ? h('div', { class: 'nav-section' }, n.section) : navLink(n))),
     h('div', { class: 'sidebar-footer' }, avatar(state.me),
-      h('div', { class: 'who' }, h('div', { class: 'small' }, h('b', {}, state.me.name)), h('div', { class: 'small muted' }, state.me.role)),
+      h('div', { class: 'who' }, h('div', { class: 'small' }, h('b', {}, state.me.name)), h('div', { class: 'small muted' }, roleName(state.me))),
       h('button', { class: 'btn btn-ghost btn-icon btn-sm', type: 'button', 'aria-label': 'Sign out', title: 'Sign out', onclick: signOut }, icon('logout'))));
 
   const qa = quickAdd({ onMore: (defaults, id) => (id ? openTask(id) : newTask(defaults)) });

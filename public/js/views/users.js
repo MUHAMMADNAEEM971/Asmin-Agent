@@ -1,12 +1,14 @@
 import { h, icon, avatar } from '../dom.js';
 import { get, post, patch } from '../api.js';
 import { state, setUsers } from '../state.js';
-import { modal, confirmDialog, toast, toastError, setFieldError, field, fieldId } from '../ui.js';
+import { modal, confirmDialog, toast, toastError, setFieldError, field, fieldId, popupMenu } from '../ui.js';
 import { loading } from '../components.js';
 import { passwordRules, generatePassword } from '../password.js';
 
+export const ROLE_LABEL = { admin: 'Admin', manager: 'Manager', member: 'Employee' };
 const ROLE_HELP = {
-  admin: 'Full control: people, security, audit log, permanent delete.',
+  super: 'The owner: everything an admin can do, plus adding, changing and switching off admins. There is always at least one.',
+  admin: 'Full control: people, security, audit log, permanent delete. Only a Super Admin can add or change admins.',
   manager: 'Can edit and delete any task.',
   member: 'Can create tasks and edit the ones they created or are assigned.',
 };
@@ -31,7 +33,7 @@ export default {
       h('div', { class: 'card table-wrap cards' }, h('table', { class: 'table', 'data-testid': 'users-table' },
         h('thead', {}, h('tr', {}, ['Person', 'Role', 'Expenses', 'Status', ''].map((x) => h('th', { scope: 'col' }, x)))), tbody)),
       h('div', { class: 'card card-pad', style: 'margin-top:16px' }, h('h3', {}, 'Roles'),
-        h('ul', { class: 'small', style: 'margin:8px 0 0;padding-left:18px' }, Object.entries(ROLE_HELP).map(([r, t]) => h('li', {}, h('b', {}, r[0].toUpperCase() + r.slice(1)), `: ${t}`))),
+        h('ul', { class: 'small', style: 'margin:8px 0 0;padding-left:18px' }, Object.entries(ROLE_HELP).map(([r, t]) => h('li', {}, h('b', {}, r === 'super' ? 'Super Admin' : ROLE_LABEL[r]), `: ${t}`))),
         h('p', { class: 'small muted', style: 'margin:10px 0 0' }, ACCESS_HELP, ' Admins can always edit. New managers start with "Can edit", new members with "No access".')));
     tbody.append(h('tr', {}, h('td', { colspan: 5 }, loading())));
 
@@ -71,19 +73,24 @@ export default {
     async function load() {
       const users = await get('/users');
       setUsers(users);
+      const meSuper = Boolean(state.me.superAdmin);
       tbody.replaceChildren(...users.map((u) => {
         const self = u.id === state.me.id;
+        // Plain admins manage managers and employees; admins are managed by a Super Admin.
+        const canManage = !self && (u.role !== 'admin' || meSuper);
         return h('tr', { 'data-user-email': u.email },
           h('td', {}, h('div', { style: 'display:flex;gap:10px;align-items:center' }, avatar(u),
-            h('div', {}, h('div', {}, h('b', {}, u.name), self ? h('span', { class: 'chip chip-brand', style: 'margin-left:6px' }, 'You') : null), h('div', { class: 'muted small' }, u.email)))),
+            h('div', {}, h('div', {}, h('b', {}, u.name), self ? h('span', { class: 'chip chip-brand', style: 'margin-left:6px' }, 'You') : null,
+              u.superAdmin ? h('span', { class: 'chip chip-strong', style: 'margin-left:6px', 'data-testid': 'super-chip' }, 'Super Admin') : null), h('div', { class: 'muted small' }, u.email)))),
           h('td', { 'data-label': 'Role' }, h('select', {
-            class: 'select', style: 'width:auto', 'aria-label': `Role for ${u.name}`, disabled: self,
+            class: 'select', style: 'width:auto', 'aria-label': `Role for ${u.name}`, disabled: !canManage,
+            title: !self && !canManage ? 'Only a Super Admin can change an admin' : undefined,
             onchange: async (e) => {
-              try { await patch(`/users/${u.id}`, { role: e.target.value }); toast(`${u.name} is now ${e.target.value}`, { type: 'success' }); }
+              try { await patch(`/users/${u.id}`, { role: e.target.value }); toast(`${u.name} is now ${ROLE_LABEL[e.target.value]}`, { type: 'success' }); }
               catch (err) { toastError(err); }
               load();
             },
-          }, ['admin', 'manager', 'member'].map((r) => h('option', { value: r, selected: u.role === r }, r[0].toUpperCase() + r.slice(1))))),
+          }, ['admin', 'manager', 'member'].map((r) => h('option', { value: r, selected: u.role === r, disabled: r === 'admin' && !meSuper && u.role !== 'admin' }, ROLE_LABEL[r])))),
           h('td', { 'data-label': 'Expenses' }, accessSelect(u.expenseAccess, {
             style: 'width:auto', 'aria-label': `Expenses access for ${u.name}`, 'data-testid': 'expense-access',
             disabled: u.role === 'admin', title: u.role === 'admin' ? 'Admins can always edit expenses' : ACCESS_HELP,
@@ -94,8 +101,13 @@ export default {
             },
           })),
           h('td', { 'data-label': 'Status' }, h('span', { class: u.active ? 'chip chip-brand' : 'chip chip-accent' }, u.active ? 'Active' : 'Deactivated'), ' ',
+            u.locked ? [h('span', { class: 'chip chip-accent', 'data-testid': 'locked-chip' }, icon('lock'), 'Locked'), ' '] : null,
             h('span', { class: u.twoFactor ? 'chip chip-brand' : 'chip', title: u.twoFactor ? 'Signs in with a code from their phone' : 'Password only', 'data-testid': 'twofa-chip' }, icon('shield'), u.twoFactor ? '2-step on' : '2-step off')),
-          h('td', { style: 'text-align:right' }, self ? null : [
+          h('td', { style: 'text-align:right' }, !canManage ? null : [
+            u.locked ? h('button', {
+              class: 'btn btn-sm btn-primary', type: 'button', 'data-testid': 'unlock-user',
+              onclick: async () => { try { await post(`/users/${u.id}/unlock`); toast(`${u.name} can sign in again`, { type: 'success' }); } catch (err) { toastError(err); } load(); },
+            }, icon('lock'), 'Unlock') : null,
             h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => resetPassword(u) }, 'Reset password'),
             u.twoFactor ? h('button', {
               class: 'btn btn-sm btn-ghost', type: 'button',
@@ -122,8 +134,31 @@ export default {
                 load();
               },
             }, u.active ? 'Deactivate' : 'Reactivate'),
+            h('button', {
+              class: 'btn btn-sm btn-ghost btn-icon', type: 'button', 'aria-label': `More for ${u.name}`, 'data-testid': 'user-more',
+              onclick: (e) => popupMenu(e.currentTarget, [
+                { label: 'Sign out all their devices', icon: 'logout', onClick: () => signOutUser(u) },
+                meSuper && u.role === 'admin' && u.active && !u.superAdmin ? { label: 'Make Super Admin', icon: 'shield', onClick: () => setSuper(u, true) } : null,
+                meSuper && u.superAdmin ? { label: 'Remove Super Admin', icon: 'shield', onClick: () => setSuper(u, false) } : null,
+              ]),
+            }, icon('more')),
           ]));
       }));
+    }
+    async function signOutUser(u) {
+      const ok = await confirmDialog({ title: `Sign out ${u.name} everywhere?`, message: 'Every phone and computer they are signed in on will need their password again. Use this if a device was lost or shared.', confirmLabel: 'Sign out everywhere' });
+      if (!ok) return;
+      try { const r = await post(`/users/${u.id}/sign-out`); toast(r.signedOut ? `${u.name} signed out of ${r.signedOut} device${r.signedOut === 1 ? '' : 's'}` : `${u.name} was not signed in anywhere`, { type: 'success' }); } catch (err) { toastError(err); }
+    }
+    async function setSuper(u, grant) {
+      const ok = await confirmDialog({
+        title: grant ? `Make ${u.name} a Super Admin?` : `Remove Super Admin from ${u.name}?`,
+        message: grant ? 'They will be able to add, change and switch off admins, including you.' : 'They stay an admin but can no longer add or change admins.',
+        confirmLabel: grant ? 'Make Super Admin' : 'Remove', danger: !grant,
+      });
+      if (!ok) return;
+      try { await post(`/users/${u.id}/super-admin`, { grant }); toast(grant ? `${u.name} is now a Super Admin` : `${u.name} is no longer a Super Admin`, { type: 'success' }); } catch (err) { toastError(err); }
+      load();
     }
     await Promise.all([load(), loadRequests()]);
   },
@@ -154,7 +189,7 @@ function addUser(onDone, { request = null } = {}) {
   const name = h('input', { class: 'input', name: 'name', autofocus: true, maxlength: 80, autocomplete: 'off', value: request?.name ?? '' });
   // From a request the email is fixed: it is the address the person asked with.
   const email = h('input', { class: 'input', name: 'email', type: 'email', maxlength: 120, autocomplete: 'off', value: request?.email ?? '', readonly: Boolean(request) });
-  const role = h('select', { class: 'select', name: 'role' }, ['member', 'manager', 'admin'].map((r) => h('option', { value: r }, r[0].toUpperCase() + r.slice(1))));
+  const role = h('select', { class: 'select', name: 'role' }, ['member', 'manager', ...(state.me.superAdmin ? ['admin'] : [])].map((r) => h('option', { value: r }, ROLE_LABEL[r])));
   const hint = h('div', { class: 'field-hint' }, ROLE_HELP.member);
   const access = accessSelect('none', { name: 'expense_access', 'data-testid': 'new-expense-access' });
   let accessTouched = false;

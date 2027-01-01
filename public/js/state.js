@@ -30,6 +30,8 @@ export function setUsers(list) {
   state.usersById = Object.fromEntries(list.map((u) => [u.id, u]));
 }
 
+/** Role as people say it: Super Admin, Admin, Manager or Employee (stored as admin/manager/member). */
+export const roleName = (u) => (u?.superAdmin ? 'Super Admin' : { admin: 'Admin', manager: 'Manager', member: 'Employee' }[u?.role] ?? '');
 export const isAdmin = () => state.me?.role === 'admin';
 export const isManager = () => ['admin', 'manager'].includes(state.me?.role);
 
