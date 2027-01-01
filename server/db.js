@@ -321,7 +321,7 @@ export function openDb(dbPath) {
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
 // Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -370,9 +370,154 @@ function migrate(db, dbPath) {
   if (!db.prepare('SELECT 1 FROM users WHERE super_admin = 1').get()) {
     db.prepare("UPDATE users SET super_admin = 1 WHERE id = (SELECT id FROM users WHERE role = 'admin' AND active = 1 ORDER BY created_at, id LIMIT 1)").run();
   }
+  // Version 10: office tools (requests, supplies, bills, vendors, announcements). New tables only.
+  db.exec(OFFICE);
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
+
+export const REQUEST_KINDS = ['maintenance', 'it', 'internet', 'utility', 'cleaning', 'furniture', 'purchase', 'other'];
+export const REQUEST_STATUSES = ['open', 'in_progress', 'waiting', 'done', 'rejected'];
+export const BILL_KINDS = ['electricity', 'gas', 'water', 'internet', 'phone', 'rent', 'maintenance', 'other'];
+
+const OFFICE = `
+  CREATE TABLE IF NOT EXISTS vendors (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL COLLATE NOCASE,
+    category      TEXT NOT NULL DEFAULT '',
+    contact_name  TEXT NOT NULL DEFAULT '',
+    phone         TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    address       TEXT NOT NULL DEFAULT '',
+    notes         TEXT NOT NULL DEFAULT '',
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_by    INTEGER REFERENCES users(id),
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    deleted_at    INTEGER,
+    deleted_by    INTEGER
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_vendors_name ON vendors(name) WHERE deleted_at IS NULL;
+
+  CREATE TABLE IF NOT EXISTS office_requests (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL CHECK (kind IN ('maintenance','it','internet','utility','cleaning','furniture','purchase','other')),
+    title         TEXT NOT NULL,
+    description   TEXT NOT NULL DEFAULT '',
+    location      TEXT NOT NULL DEFAULT '',
+    priority      TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low','medium','high','urgent')),
+    status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','waiting','done','rejected')),
+    requested_by  INTEGER NOT NULL REFERENCES users(id),
+    assignee_id   INTEGER REFERENCES users(id),
+    vendor_id     INTEGER REFERENCES vendors(id),
+    est_cost      INTEGER CHECK (est_cost IS NULL OR est_cost >= 0),
+    actual_cost   INTEGER CHECK (actual_cost IS NULL OR actual_cost >= 0),
+    due_date      TEXT,
+    resolution    TEXT NOT NULL DEFAULT '',
+    resolved_at   INTEGER,
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    deleted_at    INTEGER,
+    deleted_by    INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_office_requests_status ON office_requests(status, deleted_at);
+  CREATE TABLE IF NOT EXISTS office_request_history (
+    id          INTEGER PRIMARY KEY,
+    request_id  INTEGER NOT NULL REFERENCES office_requests(id),
+    user_id     INTEGER,
+    action      TEXT NOT NULL,
+    changes     TEXT NOT NULL DEFAULT '{}',
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_office_request_history ON office_request_history(request_id);
+  CREATE TRIGGER IF NOT EXISTS office_request_history_no_update BEFORE UPDATE ON office_request_history
+    BEGIN SELECT RAISE(ABORT, 'request history is append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS office_request_history_no_delete BEFORE DELETE ON office_request_history
+    BEGIN SELECT RAISE(ABORT, 'request history is append-only'); END;
+
+  CREATE TABLE IF NOT EXISTS supplies (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL COLLATE NOCASE,
+    category      TEXT NOT NULL DEFAULT '',
+    unit          TEXT NOT NULL DEFAULT 'pcs',
+    quantity      INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    reorder_level INTEGER NOT NULL DEFAULT 0 CHECK (reorder_level >= 0),
+    location      TEXT NOT NULL DEFAULT '',
+    vendor_id     INTEGER REFERENCES vendors(id),
+    notes         TEXT NOT NULL DEFAULT '',
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_by    INTEGER REFERENCES users(id),
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    deleted_at    INTEGER,
+    deleted_by    INTEGER
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_supplies_name ON supplies(name) WHERE deleted_at IS NULL;
+  -- Every change of stock is a movement; the quantity on the item always equals the last quantity_after.
+  CREATE TABLE IF NOT EXISTS supply_movements (
+    id              INTEGER PRIMARY KEY,
+    supply_id       INTEGER NOT NULL REFERENCES supplies(id),
+    kind            TEXT NOT NULL CHECK (kind IN ('in','out','adjust')),
+    qty             INTEGER NOT NULL,
+    quantity_after  INTEGER NOT NULL CHECK (quantity_after >= 0),
+    date            TEXT NOT NULL,
+    unit_cost       INTEGER CHECK (unit_cost IS NULL OR unit_cost >= 0),
+    vendor_id       INTEGER REFERENCES vendors(id),
+    issued_to       TEXT NOT NULL DEFAULT '',
+    note            TEXT NOT NULL DEFAULT '',
+    user_id         INTEGER,
+    created_at      INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_supply_movements ON supply_movements(supply_id, id);
+  CREATE TRIGGER IF NOT EXISTS supply_movements_no_update BEFORE UPDATE ON supply_movements
+    BEGIN SELECT RAISE(ABORT, 'stock movements are append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS supply_movements_no_delete BEFORE DELETE ON supply_movements
+    BEGIN SELECT RAISE(ABORT, 'stock movements are append-only'); END;
+
+  CREATE TABLE IF NOT EXISTS bills (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL CHECK (kind IN ('electricity','gas','water','internet','phone','rent','maintenance','other')),
+    vendor_id     INTEGER REFERENCES vendors(id),
+    account_no    TEXT NOT NULL DEFAULT '',
+    period        TEXT NOT NULL DEFAULT '',
+    amount        INTEGER NOT NULL CHECK (amount > 0),
+    due_date      TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid','paid')),
+    paid_on       TEXT,
+    method        TEXT NOT NULL DEFAULT '',
+    reference     TEXT NOT NULL DEFAULT '',
+    notes         TEXT NOT NULL DEFAULT '',
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_by    INTEGER REFERENCES users(id),
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    deleted_at    INTEGER,
+    deleted_by    INTEGER,
+    CHECK ((status = 'paid') = (paid_on IS NOT NULL))
+  );
+  CREATE INDEX IF NOT EXISTS idx_bills_due ON bills(status, due_date);
+
+  CREATE TABLE IF NOT EXISTS announcements (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL DEFAULT '',
+    pinned      INTEGER NOT NULL DEFAULT 0,
+    expires_on  TEXT,
+    version     INTEGER NOT NULL DEFAULT 1,
+    created_by  INTEGER REFERENCES users(id),
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    deleted_at  INTEGER,
+    deleted_by  INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS announcement_reads (
+    announcement_id INTEGER NOT NULL REFERENCES announcements(id),
+    user_id         INTEGER NOT NULL REFERENCES users(id),
+    read_at         INTEGER NOT NULL,
+    PRIMARY KEY (announcement_id, user_id)
+  );
+`;
 
 export const EMPLOYEE_STATUSES = ['active', 'probation', 'on_leave', 'resigned', 'terminated'];
 export const ASSET_STATUSES = ['available', 'assigned', 'repair', 'damaged', 'retired'];

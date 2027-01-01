@@ -4,7 +4,7 @@
 // - "Created by me" shows work handed to others (PRD: "assigned by me");
 // - a short setup checklist that ticks itself and disappears; a team snapshot for managers.
 import { h, icon, localDateStr } from '../dom.js';
-import { get } from '../api.js';
+import { get, post } from '../api.js';
 import { state, store, isAdmin, isManager } from '../state.js';
 import { taskRow, emptyState, loading } from '../components.js';
 import { isStandalone } from '../install.js';
@@ -43,11 +43,12 @@ const SECTIONS = [
 async function draw(el, ctx) {
   const today = localDateStr();
   const view = store.get('homeView', 'mine') === 'delegated' ? 'delegated' : 'mine';
-  const [stats, tasks, inbox, mine] = await Promise.all([
+  const [stats, tasks, inbox, mine, notices] = await Promise.all([
     get(`/stats?today=${today}`),
     get(`/tasks?${view === 'mine' ? 'assignee=me' : 'creator=me'}&open=1&sort=smart&limit=${LIMIT}&today=${today}`),
     state.me.role === 'member' ? null : get('/approvals?view=waiting').catch(() => null),
     get('/me/employee').catch(() => null),
+    get(`/announcements?today=${today}`).catch(() => []),
   ]);
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -74,7 +75,7 @@ async function draw(el, ctx) {
     isManager() ? teamCard(stats, ctx) : null);
   // Approvals need action: in one column (phones, tablets) CSS moves them above the task list.
   // Native replaceChildren() would print a skipped (null) part as the text "null".
-  el.replaceChildren(...[head, summary, h('div', { class: 'home-grid' }, main, side)].filter(Boolean));
+  el.replaceChildren(...[head, notices?.some((a) => !a.read_at) ? announcementsCard(notices) : null, summary, h('div', { class: 'home-grid' }, main, side)].filter(Boolean));
 }
 
 function myWork(tasks, view, stats, today, ctx, el) {
@@ -115,6 +116,25 @@ function myWork(tasks, view, stats, today, ctx, el) {
   });
   return [headRow, h('div', { class: 'home-sections' }, sections),
     tasks.length >= LIMIT ? h('p', { class: 'muted small' }, `Showing the first ${LIMIT}. Open All tasks to see everything.`) : null];
+}
+
+// Announcements from admins and managers that this person has not dismissed yet.
+function announcementsCard(list) {
+  const card = h('section', { class: 'card card-pad ann-card', 'data-testid': 'announcements', 'aria-label': 'Announcements' });
+  const draw = () => {
+    const open = list.filter((a) => !a.read_at);
+    if (!open.length) { card.remove(); return; }
+    card.replaceChildren(h('ul', { class: 'rec-list' }, open.slice(0, 3).map((a) => h('li', { 'data-testid': 'announcement' },
+      h('div', {}, h('b', {}, icon('bell'), ` ${a.title}`), a.body ? h('div', { class: 'ann-body small' }, a.body) : null,
+        h('div', { class: 'muted small' }, `${a.author ?? ''}${a.expires_on ? ` · until ${new Date(`${a.expires_on}T00:00:00`).toLocaleDateString()}` : ''}`)),
+      h('button', {
+        class: 'btn btn-sm btn-ghost', type: 'button', 'data-testid': 'announcement-dismiss',
+        onclick: async () => { a.read_at = Date.now(); draw(); post(`/announcements/${a.id}/read`).catch(() => {}); },
+      }, 'Got it')))),
+    open.length > 3 ? h('p', { class: 'muted small' }, `${open.length - 3} more after these.`) : null);
+  };
+  draw();
+  return card;
 }
 
 // Company equipment this person holds (from their employee profile, when an admin linked one).

@@ -87,6 +87,14 @@ export function buildDashboard(db, { user, today, now }) {
   add('warranty', assets.warrantyExpiring, `warrant${assets.warrantyExpiring === 1 ? 'y ends' : 'ies end'} within 30 days`, '/assets');
   const offboarding = one(`SELECT COUNT(DISTINCT c.employee_id) n FROM employee_checklist c JOIN employees e ON e.id = c.employee_id
     WHERE e.${live} AND c.kind = 'offboarding' AND c.done_at IS NULL`);
+  const urgentRequests = one("SELECT COUNT(*) n FROM office_requests WHERE deleted_at IS NULL AND status IN ('open','in_progress','waiting') AND priority IN ('urgent','high')");
+  add('requests', urgentRequests, `urgent or high office request${urgentRequests === 1 ? '' : 's'} open`, '/office');
+  const lowStock = one('SELECT COUNT(*) n FROM supplies WHERE deleted_at IS NULL AND quantity <= reorder_level');
+  add('low_stock', lowStock, `suppl${lowStock === 1 ? 'y is' : 'ies are'} low on stock`, '/office');
+  if (expenseAccess(user) !== 'none') {
+    const overdueBills = one("SELECT COUNT(*) n FROM bills WHERE deleted_at IS NULL AND status = 'unpaid' AND due_date < ?", today);
+    add('bills_overdue', overdueBills, `bill${overdueBills === 1 ? ' is' : 's are'} past the due date`, '/office');
+  }
   add('offboarding', offboarding, `offboarding checklist${offboarding === 1 ? '' : 's'} not finished`, '/employees');
 
   // Coming up in the next 14 days: task deadlines, warranty ends, people joining.
@@ -100,6 +108,8 @@ export function buildDashboard(db, { user, today, now }) {
       .map((a) => ({ kind: 'warranty', id: a.id, title: `Warranty ends: ${a.asset_tag} ${a.name}`, date: a.date })),
     ...db.prepare(`SELECT id, name, joining_date AS date FROM employees WHERE ${live} AND joining_date > ? AND joining_date <= ? ORDER BY joining_date LIMIT 6`).all(today, until)
       .map((e) => ({ kind: 'joining', id: e.id, title: `${e.name} joins`, date: e.date })),
+    ...(expenseAccess(user) !== 'none' ? db.prepare(`SELECT id, kind, amount, due_date AS date FROM bills WHERE ${live} AND status = 'unpaid' AND due_date >= ? AND due_date <= ?
+      ORDER BY due_date LIMIT 6`).all(today, until).map((b) => ({ kind: 'bill', id: b.id, title: `${b.kind[0].toUpperCase()}${b.kind.slice(1)} bill due: Rs ${(b.amount / 100).toLocaleString('en-US')}`, date: b.date })) : []),
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 15);
 
   // Recent changes to work, people and equipment (security events stay in the admin audit log).
@@ -115,7 +125,11 @@ export function buildDashboard(db, { user, today, now }) {
         FROM employee_history h JOIN employees e ON e.id = h.employee_id LEFT JOIN users u ON u.id = h.user_id
     ) ORDER BY created_at DESC LIMIT 10`).all();
 
-  return { today, tasks, employees, assets, expenses, attention, upcoming, activity };
+  const office = {
+    openRequests: one("SELECT COUNT(*) n FROM office_requests WHERE deleted_at IS NULL AND status IN ('open','in_progress','waiting')"),
+    lowStock,
+  };
+  return { today, tasks, employees, assets, expenses, attention, upcoming, activity, office };
 }
 
 export function mountDashboard(app, { db, wrap, requireAuth, requireRole, now }) {

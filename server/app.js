@@ -28,6 +28,10 @@ import { mountEmployees } from './routes/employees.js';
 import { mountAssets } from './routes/assets.js';
 import { mountDashboard } from './routes/dashboard.js';
 import { mountSecurity } from './routes/security.js';
+import { mountOffice } from './routes/office.js';
+import { mountSupplies } from './routes/supplies.js';
+import { mountBills } from './routes/bills.js';
+import { mountAnnouncements } from './routes/announcements.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -871,6 +875,10 @@ export function createApp({
   mountAssets(app, { db, audit, wrap: awrap, requireAuth, tx, now });
   mountDashboard(app, { db, wrap, requireAuth, requireRole, now });
   mountSecurity(app, { db, audit, wrap, awrap, requireAuth, requireRole, now, sessionAlive });
+  mountOffice(app, { db, audit, wrap: awrap, requireAuth, tx, now, notify });
+  mountSupplies(app, { db, audit, wrap: awrap, requireAuth, tx, now });
+  mountBills(app, { db, audit, wrap: awrap, requireAuth, tx, now });
+  mountAnnouncements(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify });
 
   // ---------- audit log ----------
   app.get('/api/audit', requireAuth, requireRole('admin'), wrap((req, res) => {

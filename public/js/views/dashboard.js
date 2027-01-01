@@ -40,6 +40,7 @@ export default {
 
     const goTasks = (filters) => { store.set('listFilters', { ...defaultsFilters(), ...filters }); ctx.navigate('/tasks'); };
     const goAssets = (filters) => { store.set('assetFilters', { status: 'in_use', category: '', warranty: '', ...filters }); ctx.navigate('/assets'); };
+    const goOffice = (tab) => { store.set('officeTab', tab); ctx.navigate('/office'); };
     const ATTENTION_GO = {
       overdue: () => goTasks({ due: 'overdue' }),
       unassigned: () => goTasks({ assignee: 'none' }),
@@ -47,6 +48,9 @@ export default {
       leaver_assets: () => goAssets({ status: 'assigned' }),
       repairs: () => goAssets({ status: 'repair' }),
       warranty: () => goAssets({ warranty: 'expiring', status: '' }),
+      requests: () => goOffice('requests'),
+      low_stock: () => goOffice('supplies'),
+      bills_overdue: () => goOffice('bills'),
       offboarding: () => { store.set('empFilters', { status: 'left', department: '' }); ctx.navigate('/employees'); },
     };
 
@@ -85,9 +89,9 @@ export default {
           h('span', { class: 'dash-when' }, fmtDay(u.date, today)),
           h('button', {
             class: 'link-like grow', type: 'button',
-            onclick: () => (u.kind === 'task' ? ctx.openTask(u.id) : u.kind === 'warranty' ? openAsset(u.id) : openEmployee(u.id)),
+            onclick: () => (u.kind === 'task' ? ctx.openTask(u.id) : u.kind === 'warranty' ? openAsset(u.id) : u.kind === 'bill' ? goOffice('bills') : openEmployee(u.id)),
           }, u.title),
-          u.kind === 'task' ? h('span', { class: 'muted small' }, [PRIORITY_LABEL[u.priority], u.who ?? 'unassigned'].join(' · ')) : h('span', { class: 'chip' }, u.kind === 'warranty' ? 'Warranty' : 'Joining'))))
+          u.kind === 'task' ? h('span', { class: 'muted small' }, [PRIORITY_LABEL[u.priority], u.who ?? 'unassigned'].join(' · ')) : h('span', { class: 'chip' }, { warranty: 'Warranty', bill: 'Bill' }[u.kind] ?? 'Joining'))))
         : h('p', { class: 'muted' }, 'Nothing due in the next two weeks.'));
 
       const activity = card('dash-activity', 'Recent activity', d.activity.length
