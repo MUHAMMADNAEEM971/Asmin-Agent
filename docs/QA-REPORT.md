@@ -1,13 +1,19 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2026-12-23 · **Build:** branch `claude/admin-task-manager-prd` (release 6: Home, sessions, updates, install)
+**Date:** 2027-01-01 · **Build:** branch `claude/admin-task-manager-prd` (release 10: office tools; live build `bec901add446`)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **65 / 65 passed** |
-| End-to-end tests (Playwright), release 6 | **854 passed, 0 failed**, 107 skipped on purpose |
+| Unit tests (`node:test`) | **97 / 97 passed** |
+| End-to-end tests (Playwright), release 10 (office tools) | **992 passed, 0 failed**, 107 skipped on purpose |
+| End-to-end tests, release 9 (Super Admin, security) | 956 passed, 0 failed |
+| End-to-end tests, release 8 (dashboard) | 932 passed, 0 failed |
+| End-to-end tests, release 7 (employees, assets) | 920 passed, 0 failed |
+| Database upgrade v8 → v9 | Earliest active admin becomes Super Admin; no data changed (unit test) |
+| Live site after each of releases 7–10 | Same `data.id` (`dd850a890545`), no setup screen, new areas answer 401 without sign-in |
+| End-to-end tests, release 6 | 854 passed, 0 failed |
 | End-to-end tests, release 5 | 806 passed, 0 failed |
 | End-to-end tests, release 4 | 752 passed, 0 failed |
 | End-to-end tests, release 3 | 716 passed, 0 failed |
@@ -181,6 +187,28 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - Accessibility (axe, light and dark) now also covers the Expenses and Reports pages on every device. This found two issues, both fixed: an empty-state button without a name, and chart bars with a label but no role.
 - Checked by hand with the owner's real petty cash file (kept private, not committed): every table's balance matched the sheet, and a second import added nothing.
 
+### Release 7: employees and IT assets (`people-assets.spec.js`, `tests/unit/people-assets.test.js`)
+- ✅ Add an employee with the form, tick onboarding, hand an asset over, transfer it and take it back; the history shows each step.
+- ✅ Reports and exports (inventory, assignments, warranty, handovers) in Excel, PDF and CSV.
+- ✅ Employees see "Equipment with you" on Home and can open only their own assets.
+- ⛔ A duplicate asset ID or serial number is refused; an asset that is with someone can't be deleted; members get 403 on employees and assets.
+
+### Release 8: dashboard (`dashboard.spec.js`, `tests/unit/dashboard.test.js`)
+- ✅ Tiles, "Needs attention", weekly chart, status, spending, coming up and activity; each attention link opens the matching filtered list.
+- ⛔ Members are refused; spending is hidden from managers without Expenses access.
+
+### Release 9: Super Admin, login history, devices (`security.spec.js`, `tests/unit/security-roles.test.js`)
+- ✅ Super Admin gives and removes Super Admin; the Security page shows sign-ins, failed attempts and locked accounts; Unlock works; login history filters and exports.
+- ✅ Settings lists your signed-in devices; sign out one or all others.
+- ⛔ A normal admin can't add, change, reset or unlock an admin; the last Super Admin can't be removed; you can't sign out someone else's session from your own list.
+
+### Release 10: office tools (`office.spec.js`, `tests/unit/office.test.js`)
+- ✅ An employee reports a problem; a manager starts it, comments and closes it with a cost; the employee sees it done with the history.
+- ✅ Supplies: opening stock, received, issued, counted; low-stock flag; the history explains every number.
+- ✅ Bills: overdue and due-soon totals, mark paid and undo; view-only Expenses access can see but not change bills.
+- ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
+- ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
+
 ### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`, `tests/unit/totp.test.js`, `tests/unit/workflow.test.js`, `tests/unit/expenses.test.js`)
 - Authenticator codes match the official RFC 6238 / RFC 4226 test values; ±1 step drift; replay refused; backup codes are unique and hashed.
 - File names are cleaned (no folders or control characters) and file content must match its type.
@@ -219,6 +247,13 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 | 19 | Low | Reports: the sub-line on the indigo "Completed" tile was unreadable. | It now uses the tile's text colour. |
 | 22 | Design | New brand colours: Electric blue + Lime (from the owner's reference). Bright lime fails contrast as text or thin lines on white, so it is used as a fill under dark text; green text and lines use deeper lime shades. All contrast pairs checked (text ≥ 4.5:1, lines ≥ 3:1). | Theme tokens, app icon, sign-in page, charts and PDF/Word/Excel exports updated. |
 | 21 | Medium (accessibility) | Dark mode: the "+N more" link on the busiest calendar day had too little contrast (found by the axe check once more tasks were on one day). | It uses the stronger secondary text colour. |
+| 23 | **High** (data loss) | Live site: the database was inside the app folder, so a redeploy showed the first-admin setup again (2026-12-31). | Data is always kept in `~/asmin-data/`, daily backups, rescue of an older copy, and a public `data.id` to check after deploys. |
+| 24 | Medium | Data storage card counted a table that doesn't exist (`expense_entries`), so expenses showed 0. | Counts the `expenses` table; unit test added. |
+| 25 | Medium | Detail windows stayed open after moving to another page. | They close on navigation. |
+| 26 | Medium (accessibility) | Escape stopped closing a detail window after switching tabs (focus was lost). | The selected tab keeps focus after a redraw. |
+| 27 | Low | Phones: chart date labels overlapped. | Labels are spaced from the newest date. |
+| 28 | Medium (security) | Login history called an unknown email "Wrong password", and the setup sign-in was missing. | Shows "No such account"; setup is listed. |
+| 29 | Low | Phones: the announcement's "Got it" button dropped below the text. | The button stays on the right. |
 | 20 | Low (safety) | Upgrading to schema v3 made no backup copy (it only adds columns, but a copy costs little). | A `before-v3` backup is written once when tasks exist. |
 
 ## Known limitations / next steps
@@ -227,3 +262,4 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - The audit log can be exported but has no retention screen. The JSON backup covers tasks; files live in the `attachments/` folder next to the database and must be backed up with it.
 - Import reads text from PDFs; scanned (image-only) PDFs need OCR first. Old `.xls`/`.doc` files must be saved as `.xlsx`/`.docx`.
 - Reminders appear in the in-app bell only (no email or push yet).
+- Office tools: paying a bill doesn't create an Expenses entry yet; no recurring bills, purchase orders or photos on requests; meetings and events use tasks and the calendar.

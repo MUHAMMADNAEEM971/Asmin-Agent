@@ -53,7 +53,7 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - **Notifications bell:** reminders that are due, plus assignments, comments, @mentions and "unblocked" messages.
 - **Templates:** 17 ready-made workflows (HR, IT, finance, office, compliance) with search and filters. Edit the checklist, dates, person and priority before creating. Save any task as your own template, or build one from scratch.
 - Search, filters and sorting. Your filters are remembered.
-- Dashboard: my overdue tasks, due today, my open tasks, done this week.
+- Home: my overdue tasks, due today, next 7 days, done this week.
 
 **Approvals and time limits**
 - **Ask for approval** on any task (a purchase, leave, access): choose a manager or admin and add a note. They see it on Home under "Waiting for your approval" and in the bell, and approve or reject (a rejection needs a reason). The task can't be marked done while it waits, and every step is in its History.
@@ -75,6 +75,24 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 **Expenses (petty cash)**
 - For managers and admins: keep each cash fund (for example office petty cash and the lunch fund) with what was spent, what came in and the balance now. Add an expense or cash received in a few taps, attach a receipt photo, and see spending by category and month. Import your existing petty cash Excel sheets as they are (Opsly checks the running balance against your sheet and never adds the same row twice), and export to Excel, CSV or a printable PDF report (summary per fund, spending by category, every entry with its balance). Edits keep a history, and removed entries can be brought back.
 
+**Dashboard (managers and admins)**
+- One page for the whole office: open and overdue tasks, people, equipment and this month's spending.
+- "Needs attention" lists only what needs doing, with a link to each: overdue or unassigned tasks, approvals, equipment still with people who left, repairs, warranties ending, urgent office requests, low stock and overdue bills.
+- "Coming up (next 14 days)" and recent activity.
+
+**Employees and IT assets (managers and admins)**
+- Employee records: job, department, manager, joining date, status (probation, active, on leave, left) and documents. Each person has onboarding and offboarding checklists.
+- Asset register: laptops, monitors, phones, furniture and more. Each asset has its own ID (e.g. LAP-0001), serial number, warranty date and condition.
+- Hand equipment over, transfer it or take it back, with a full history. Repairs and services have costs. Employees see "Equipment with you" on Home.
+- Reports and exports (Excel, PDF, CSV): inventory, who has what, warranties and handovers.
+
+**Office tools**
+- **Requests (everyone):** report a repair, IT, internet, electricity, cleaning or furniture problem, or ask for a purchase. You can follow it to the end and are told when it changes. Managers assign it, choose a vendor, record costs and close it.
+- **Supplies:** stock with reorder levels. Stock only changes through Received, Issued (to whom) and Count (why), so every number is explained.
+- **Bills:** electricity, gas, water, internet and rent, with due dates and paid status. Who can see bills follows their Expenses access.
+- **Vendors:** suppliers, technicians and utility companies, with contacts.
+- **Announcements:** shown on everyone's Home until they press "Got it" or the end date passes.
+
 **Reports**
 - For managers and admins: completed vs created per week, overdue by person and category, median time to finish, on-time rate, time limits met and approvals waiting, for the last 7 days to 12 months. Download as CSV or Excel. Every chart can also be shown as a table.
 
@@ -92,7 +110,8 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - History and the audit log are append-only: database rules block edits and deletes, even from an admin.
 
 **Security**
-- Roles: Admin, Manager and Member, checked on the server for every request.
+- Roles: **Super Admin**, Admin, Manager and Employee, checked on the server for every request. Only a Super Admin can manage other admins, and there is always at least one.
+- **Security page** (admins): sign-ins and failed attempts, locked accounts (with Unlock), admins without two-step sign-in, and login history you can export. Every person sees where they are signed in (Settings) and can sign out other devices.
 - Passwords are hashed with scrypt. They must be at least 10 characters with letters and numbers, can't be a common password, and can't contain the email name.
 - The account locks for 15 minutes after 5 failed sign-ins. Sign-in attempts are also rate-limited, and the error message never reveals whether an email exists.
 - The session cookie is HttpOnly and SameSite=Strict. Sessions end after 2 hours idle or 12 hours total. Deactivating a user, changing their role or resetting their password signs them out everywhere.

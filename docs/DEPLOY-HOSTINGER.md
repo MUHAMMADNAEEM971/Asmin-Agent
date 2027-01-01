@@ -124,6 +124,15 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - After this update people who tick "Keep me signed in" (on by default) stay signed in for 30 days, including across updates.
 - **Check that updates keep your data:** Settings → **Data storage** (admins). "Server starts with this data" goes up by one after every update. If it shows 1 after an update, the update replaced the database: set `DB_PATH=~/asmin-data/asmin.db` in Environment variables and send the runtime log line `Opsly database: …` to your developer.
 
+## Updating to releases 7–10 (employees, assets, dashboard, Super Admin, office tools)
+
+Nothing to change in hPanel: keep the same environment variables, including `DB_PATH=~/asmin-data/asmin.db`.
+
+- The database goes up to version 10. Each step only adds tables or columns, and a `.before-v<N>-` copy is saved next to it first.
+- Employee documents are stored in `~/asmin-data/attachments/employee-files/`. Back up the whole `attachments` folder with the database.
+- The account that did the first setup becomes **Super Admin**. Only a Super Admin can add, change, switch off or unlock other admins, so keep at least one other admin you trust, or keep your two-step backup codes safe.
+- After the update, check that `/api/version` still shows the same `data.id` (the live id is in `docs/HANDOFF.md`).
+
 ## Why updates now show up without clearing the cache
 
 Hostinger's web server serves `.js` and `.css` files straight from disk with "keep for 7 days", which ignores the app's own headers. So after an update, browsers kept the old code. The page now comes from the app (never cached) and loads its files from `/b/<build>/…`, a new address for every release. Old addresses still work but aren't cached.
