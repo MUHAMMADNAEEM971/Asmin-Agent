@@ -130,7 +130,10 @@ export function createApp({
       VALUES (?,?,?,?,?,?,?,?,?)`).run(sha256(token), user.id, csrf, t, t, t + life,
       req.ip ?? null, String(req.get('user-agent') ?? '').slice(0, 300), remember ? 1 : 0);
     const secure = secureCookies || req.secure ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(life / 1000)}${secure}`);
+    // Not remembered: a browser-session cookie, so closing the browser signs out (the server still ends it
+    // after 2 hours idle or 12 hours). Remembered: kept for 30 days.
+    const maxAge = remember ? `; Max-Age=${Math.floor(life / 1000)}` : '';
+    res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Strict; Path=/${maxAge}${secure}`);
     return csrf;
   }
   const clearCookie = (res) => res.setHeader('Set-Cookie', 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');

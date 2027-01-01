@@ -121,7 +121,7 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 ## Updating to release 6 (new Home, stay signed in)
 
 - The database is upgraded to version 7 (adds `sessions.remember`; a `.before-v7-` backup is saved first).
-- After this update people who tick "Keep me signed in" (on by default) stay signed in for 30 days, including across updates.
+- After this update people who tick "Keep me signed in" (off by default) stay signed in for 30 days, including across updates.
 - **Check that updates keep your data:** Settings → **Data storage** (admins). "Server starts with this data" goes up by one after every update. If it shows 1 after an update, the update replaced the database: set `DB_PATH=~/asmin-data/asmin.db` in Environment variables and send the runtime log line `Opsly database: …` to your developer.
 
 ## Updating to releases 7–10 (employees, assets, dashboard, Super Admin, office tools)

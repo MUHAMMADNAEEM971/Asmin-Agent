@@ -64,7 +64,7 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 
 **Home**
 - My work at a glance: Overdue, Today, Next 7 days, with Later and No date folded away. Switch to "Created by me" to follow work you handed to others. A short setup list ticks itself off.
-- New versions show a small "Refresh" bar; you stay signed in ("Keep me signed in" lasts 30 days).
+- New versions show a small "Refresh" bar; you stay signed in. "Keep me signed in" is off by default (closing the browser signs you out); tick it on your own device to stay signed in for 30 days.
 - Install as an app from Settings → Install the app (or the browser menu; on iPhone: Share → Add to Home Screen).
 
 **Accounts**

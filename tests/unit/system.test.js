@@ -38,7 +38,7 @@ test('"Keep me signed in" survives an idle gap that ends a normal session, with 
     assert.match(a.setCookie(), /Max-Age=2592000/); // setup keeps the first admin signed in
     const normal = s.client();
     assert.equal((await normal.post('/api/auth/login', { email: 'boss@x.io', password: PW })).status, 200);
-    assert.match(normal.setCookie(), /Max-Age=43200/);
+    assert.doesNotMatch(normal.setCookie(), /Max-Age/); // browser-session cookie: closing the browser signs out
     const kept = s.client();
     assert.equal((await kept.post('/api/auth/login', { email: 'boss@x.io', password: PW, remember: true })).status, 200);
     assert.match(kept.setCookie(), /Max-Age=2592000/);
@@ -57,7 +57,7 @@ test('NEGATIVE: "remember" must be exactly true; strings do not extend the sessi
     await s.client().post('/api/setup', { name: 'Ann Admin', email: 'boss@x.io', password: PW });
     const c = s.client();
     await c.post('/api/auth/login', { email: 'boss@x.io', password: PW, remember: 'yes' });
-    assert.match(c.setCookie(), /Max-Age=43200/);
+    assert.doesNotMatch(c.setCookie(), /Max-Age/); // only a real true remembers
     // Signing out ends even a remembered session.
     const k = s.client();
     await k.post('/api/auth/login', { email: 'boss@x.io', password: PW, remember: true });

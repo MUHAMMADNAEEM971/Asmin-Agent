@@ -216,6 +216,10 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Change: "Keep me signed in" off by default
+- Unticked: the sign-in cookie lasts only until the browser closes (server limits 2 h idle / 12 h stay). Ticked: 30 days.
+- ✅ `home.spec.js`: the box starts unticked, gives a browser-session cookie, and a reopened browser shows the sign-in page. Ticking it gives a 30-day cookie that survives a reopened browser. Unit: no Max-Age unless `remember: true`. Full run: 1124 passed, 1 known test-data fluke (tasks Undo, iPhone SE).
+
 ### Fix: "⋯" menu inside windows (asset Edit details)
 - Bug: inside the asset window, the "⋯" menu opened behind the window, so "Edit details" (and Mark damaged / Retire / Remove) could not be clicked. Escape also closed the whole window and left the menu behind.
 - Fix: menus now open above windows, and Escape closes only the menu. This applies to every "⋯" menu in a window or side panel.

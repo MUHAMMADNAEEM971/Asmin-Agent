@@ -53,7 +53,7 @@ export function renderLogin(root, { onSuccess, message, notice, email: prefill =
   const pw = passwordInput('password', 'current-password', 'Password');
   const errorBox = h('div', { class: 'banner banner-accent', role: 'alert', hidden: true });
   const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Sign in');
-  const remember = h('input', { type: 'checkbox', id: 'f-remember', name: 'remember', checked: true, 'data-testid': 'remember' });
+  const remember = h('input', { type: 'checkbox', id: 'f-remember', name: 'remember', checked: false, 'data-testid': 'remember' });
   const requestBox = h('div', { class: 'auth-alt', hidden: true, 'data-testid': 'request-box' },
     h('span', { class: 'muted' }, "Don't have an account?"),
     h('button', { class: 'btn btn-outline btn-block', type: 'button', 'data-testid': 'request-link', onclick: () => renderRequestAccess(root, { onSuccess, email: email.value }) }, icon('users'), 'Request access'));

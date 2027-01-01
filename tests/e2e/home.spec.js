@@ -90,28 +90,48 @@ test.describe('Home: My work', () => {
 test.describe('Staying signed in', () => {
   test.use(ANON);
 
-  test('"Keep me signed in" is on by default and gives a 30-day cookie; unticked gives a short one', async ({ page, browser }) => {
+  test('"Keep me signed in" is off by default: the sign-in ends when the browser closes', async ({ page, browser }) => {
     const a = await adminApi(browser);
     const me = await createUser(a.api, { role: 'member' });
     await a.close();
     await page.goto('/');
-    await expect(page.getByTestId('remember')).toBeChecked();
+    await expect(page.getByTestId('remember')).not.toBeChecked();
     await login(page, me.email, me.password);
     await expect(page.locator('[data-view="home"]')).toBeVisible();
-    const long = (await page.context().cookies()).find((c) => c.name === 'sid');
-    expect(long.expires * 1000 - Date.now()).toBeGreaterThan(29 * 86400000);
-
+    const sid = (await page.context().cookies()).find((c) => c.name === 'sid');
+    expect(sid.expires).toBe(-1); // browser-session cookie: gone when the browser closes
+    // "Closing the browser": a new browser with the same saved cookies minus session cookies is signed out.
+    const kept = (await page.context().cookies()).filter((c) => c.expires !== -1);
     const ctx = await browser.newContext(ANON);
+    await ctx.addCookies(kept);
     const p2 = await ctx.newPage();
     await p2.goto('/');
-    await p2.getByTestId('remember').uncheck();
-    await p2.getByLabel('Email').fill(me.email);
-    await p2.getByLabel('Password', { exact: true }).fill(me.password);
-    await p2.getByRole('button', { name: 'Sign in' }).click();
-    await expect(p2.locator('[data-view="home"]')).toBeVisible();
-    const short = (await ctx.cookies()).find((c) => c.name === 'sid');
-    expect(short.expires * 1000 - Date.now()).toBeLessThan(13 * 3600000);
+    await expect(p2.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await ctx.close();
+  });
+
+  test('ticking "Keep me signed in" gives a 30-day cookie that survives closing the browser', async ({ browser }) => {
+    const a = await adminApi(browser);
+    const me = await createUser(a.api, { role: 'member' });
+    await a.close();
+    const ctx = await browser.newContext(ANON);
+    const p = await ctx.newPage();
+    await p.goto('/');
+    await p.getByTestId('remember').check();
+    await p.getByLabel('Email').fill(me.email);
+    await p.getByLabel('Password', { exact: true }).fill(me.password);
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await expect(p.locator('[data-view="home"]')).toBeVisible();
+    const kept = (await ctx.cookies()).filter((c) => c.expires !== -1);
+    const sid = kept.find((c) => c.name === 'sid');
+    expect(sid.expires * 1000 - Date.now()).toBeGreaterThan(29 * 86400000);
+    await ctx.close();
+    const ctx2 = await browser.newContext(ANON);
+    await ctx2.addCookies(kept);
+    const p2 = await ctx2.newPage();
+    await p2.goto('/');
+    await expect(p2.locator('[data-view="home"]')).toBeVisible();
+    await ctx2.close();
   });
 });
 
