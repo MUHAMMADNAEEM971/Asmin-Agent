@@ -9,6 +9,7 @@ import { state, store, isAdmin, isManager } from '../state.js';
 import { taskRow, emptyState, loading } from '../components.js';
 import { isStandalone } from '../install.js';
 import { openAsset } from './assets.js';
+import { openMeeting, meetingTime } from './meetings.js';
 
 const LIMIT = 200; // rows fetched for the sections; the counts above come from the server and stay exact
 const SHOW = 5;
@@ -43,12 +44,13 @@ const SECTIONS = [
 async function draw(el, ctx) {
   const today = localDateStr();
   const view = store.get('homeView', 'mine') === 'delegated' ? 'delegated' : 'mine';
-  const [stats, tasks, inbox, mine, notices] = await Promise.all([
+  const [stats, tasks, inbox, mine, notices, meetingsToday] = await Promise.all([
     get(`/stats?today=${today}`),
     get(`/tasks?${view === 'mine' ? 'assignee=me' : 'creator=me'}&open=1&sort=smart&limit=${LIMIT}&today=${today}`),
     state.me.role === 'member' ? null : get('/approvals?view=waiting').catch(() => null),
     get('/me/employee').catch(() => null),
     get(`/announcements?today=${today}`).catch(() => []),
+    get(`/meetings?from=${today}&to=${today}&scope=mine`).catch(() => []),
   ]);
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -75,7 +77,7 @@ async function draw(el, ctx) {
     isManager() ? teamCard(stats, ctx) : null);
   // Approvals need action: in one column (phones, tablets) CSS moves them above the task list.
   // Native replaceChildren() would print a skipped (null) part as the text "null".
-  el.replaceChildren(...[head, notices?.some((a) => !a.read_at) ? announcementsCard(notices) : null, summary, h('div', { class: 'home-grid' }, main, side)].filter(Boolean));
+  el.replaceChildren(...[head, notices?.some((a) => !a.read_at) ? announcementsCard(notices) : null, meetingsToday?.length ? meetingsCard(meetingsToday) : null, summary, h('div', { class: 'home-grid' }, main, side)].filter(Boolean));
 }
 
 function myWork(tasks, view, stats, today, ctx, el) {
@@ -119,6 +121,16 @@ function myWork(tasks, view, stats, today, ctx, el) {
 }
 
 // Announcements from admins and managers that this person has not dismissed yet.
+// Today's meetings for this person (invited, organised, or office events).
+function meetingsCard(list) {
+  return h('section', { class: 'card card-pad home-mt', 'data-testid': 'home-meetings', 'aria-label': "Today's meetings" },
+    h('div', { class: 'section-title' }, h('h2', {}, "Today's meetings"), h('a', { class: 'btn btn-ghost btn-sm', href: '#/meetings' }, 'All meetings')),
+    h('div', { class: 'mt-list' }, list.map((m) => h('button', { class: 'mt-row', type: 'button', onclick: () => openMeeting(m.id) },
+      h('span', { class: 'mt-time' }, meetingTime(m)),
+      h('span', { class: 'mt-main' }, h('b', {}, m.title), h('span', { class: 'muted small' }, [m.location, m.link ? 'Online' : ''].filter(Boolean).join(' · ') || `by ${m.organizer_name}`)),
+      m.my_response === 'pending' ? h('span', { class: 'chip ans-pending' }, 'Please answer') : null))));
+}
+
 function announcementsCard(list) {
   const card = h('section', { class: 'card card-pad ann-card', 'data-testid': 'announcements', 'aria-label': 'Announcements' });
   const draw = () => {

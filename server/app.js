@@ -34,6 +34,7 @@ import { mountBills } from './routes/bills.js';
 import { mountAnnouncements } from './routes/announcements.js';
 import { mountAutoReports } from './routes/autoReports.js';
 import { mountAlerts } from './routes/alerts.js';
+import { mountMeetings } from './routes/meetings.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -890,6 +891,7 @@ export function createApp({
   const autoReports = mountAutoReports(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify, mailer, appOrigin });
   const alerts = mountAlerts(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify, tx });
   alertCheck = () => alerts.check();
+  const meetings = mountMeetings(app, { db, audit, wrap: awrap, requireAuth, tx, now, notify, appOrigin });
 
   // ---------- audit log ----------
   app.get('/api/audit', requireAuth, requireRole('admin'), wrap((req, res) => {
@@ -1088,5 +1090,5 @@ export function createApp({
     res.status(500).json({ error: 'Something went wrong on our side. Your data is safe; please try again.' });
   });
 
-  return { app, db, autoReports, alerts };
+  return { app, db, autoReports, alerts, meetings };
 }

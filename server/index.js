@@ -27,7 +27,7 @@ if (persistent) {
 }
 const mailer = mailerFromEnv();
 console.log(mailer ? `Password reset email: on (sending as ${mailer.from})` : 'Password reset email: off (set SMTP_HOST, SMTP_USER, SMTP_PASS to turn it on)');
-const { app, db, autoReports, alerts } = createApp({
+const { app, db, autoReports, alerts, meetings } = createApp({
   mailer,
   dbPath,
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
@@ -42,6 +42,7 @@ const backups = startDailyBackups(db, dbPath);
 const reportTick = () => {
   try { autoReports.tick(); } catch (err) { console.error('Report scheduler:', err); }
   try { alerts.check(); } catch (err) { console.error('Bell alerts:', err); }
+  try { meetings.tick(); } catch (err) { console.error('Meeting reminders:', err); }
 };
 const reportTimer = setInterval(reportTick, 5 * 60 * 1000);
 reportTimer.unref();

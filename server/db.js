@@ -321,7 +321,7 @@ export function openDb(dbPath) {
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
 // Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -376,6 +376,8 @@ function migrate(db, dbPath) {
   db.exec(AUTO_REPORTS);
   // Version 12: bell alerts already sent (warranties, low stock, bills). New table only.
   db.exec(ALERT_LOG);
+  // Version 13: meetings and events. New tables only.
+  db.exec(MEETINGS);
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
@@ -571,6 +573,50 @@ const ALERT_LOG = `
     BEGIN SELECT RAISE(ABORT, 'alert log is append-only'); END;
   CREATE TRIGGER IF NOT EXISTS alert_log_no_delete BEFORE DELETE ON alert_log
     BEGIN SELECT RAISE(ABORT, 'alert log is append-only'); END;
+`;
+
+const MEETINGS = `
+  -- A meeting (invited people) or an office event (everyone). Times are the office's wall clock in
+  -- 'timezone'. Cancelling keeps the row; a repeat makes separate rows sharing series_id.
+  CREATE TABLE IF NOT EXISTS meetings (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    title         TEXT NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'meeting' CHECK (kind IN ('meeting','event')),
+    audience      TEXT NOT NULL DEFAULT 'invited' CHECK (audience IN ('invited','everyone')),
+    date          TEXT NOT NULL,
+    all_day       INTEGER NOT NULL DEFAULT 0,
+    start_time    TEXT,
+    end_time      TEXT,
+    timezone      TEXT NOT NULL DEFAULT 'UTC',
+    location      TEXT NOT NULL DEFAULT '',
+    link          TEXT NOT NULL DEFAULT '',
+    agenda        TEXT NOT NULL DEFAULT '',
+    guests        TEXT NOT NULL DEFAULT '',
+    minutes       TEXT NOT NULL DEFAULT '',
+    organizer_id  INTEGER NOT NULL REFERENCES users(id),
+    status        TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','cancelled')),
+    cancel_reason TEXT NOT NULL DEFAULT '',
+    series_id     TEXT,
+    reminded_key  TEXT,
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_by    INTEGER REFERENCES users(id),
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    cancelled_at  INTEGER,
+    cancelled_by  INTEGER REFERENCES users(id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_meetings_date ON meetings(date, start_time);
+  CREATE INDEX IF NOT EXISTS idx_meetings_series ON meetings(series_id);
+  CREATE TABLE IF NOT EXISTS meeting_attendees (
+    meeting_id    INTEGER NOT NULL REFERENCES meetings(id),
+    user_id       INTEGER NOT NULL REFERENCES users(id),
+    response      TEXT NOT NULL DEFAULT 'pending' CHECK (response IN ('pending','yes','maybe','no')),
+    responded_at  INTEGER,
+    PRIMARY KEY (meeting_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_meeting_attendees_user ON meeting_attendees(user_id);
+  CREATE TRIGGER IF NOT EXISTS meetings_no_delete BEFORE DELETE ON meetings
+    BEGIN SELECT RAISE(ABORT, 'meetings are cancelled, never deleted'); END;
 `;
 
 export const EMPLOYEE_STATUSES = ['active', 'probation', 'on_leave', 'resigned', 'terminated'];

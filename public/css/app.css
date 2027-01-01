@@ -1053,3 +1053,27 @@ button.rec-stat:hover { border-color: var(--brand); }
 
 /* A window without fields takes focus itself (for Escape); no ring around the whole window. */
 .modal:focus { outline: none; }
+
+/* Meetings */
+.pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.field-check { align-self: end; padding-bottom: 8px; }
+.mt-list { display: flex; flex-direction: column; padding: 4px 0; }
+.mt-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; background: none; border: 0; border-bottom: 1px solid var(--border); text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.mt-row:last-child { border-bottom: 0; }
+.mt-row:hover { background: var(--surface-2); }
+.mt-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.mt-row.cancelled .mt-main b { text-decoration: line-through; color: var(--text-3); }
+.mt-time { flex: 0 0 96px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--brand); }
+.mt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mt-main b { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mt-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mt-people li { display: flex; align-items: center; gap: 10px; }
+.rsvp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.people-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; max-height: 200px; overflow: auto; padding: 8px; margin-top: 6px; border: 1px solid var(--border); border-radius: 10px; }
+.chip.ans-yes { background: var(--accent); color: var(--accent-ink); }
+.chip.ans-maybe { background: var(--brand-soft); color: var(--brand); }
+.chip.ans-no { background: var(--surface-2); color: var(--text-2); text-decoration: line-through; }
+.chip.ans-pending { background: var(--surface-2); color: var(--text-2); }
+.cal-chip.meeting { background: var(--surface-2); color: var(--text); border-left-color: var(--accent-line); }
+@media (max-width: 600px) { .mt-row { flex-wrap: wrap; } .mt-time { flex-basis: 100%; } }
+.home-mt { margin-bottom: 16px; }

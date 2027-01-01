@@ -23,10 +23,11 @@ import assets from './views/assets.js';
 import dashboard from './views/dashboard.js';
 import security from './views/security.js';
 import office from './views/office.js';
+import meetings from './views/meetings.js';
 import { watchForUpdates, reloadIfReady } from './appUpdates.js';
 import './install.js';
 
-const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView, '/reports': reports, '/expenses': expenses, '/employees': employees, '/assets': assets, '/dashboard': dashboard, '/security': security, '/office': office };
+const ROUTES = { '/home': home, '/tasks': tasks, '/board': board, '/calendar': calendar, '/templates': templates, '/trash': trash, '/audit': audit, '/users': users, '/settings': settings, '/import': importView, '/reports': reports, '/expenses': expenses, '/employees': employees, '/assets': assets, '/dashboard': dashboard, '/security': security, '/office': office, '/meetings': meetings };
 const ADMIN_ONLY = new Set(NAV.filter((n) => n.admin).map((n) => n.path));
 const MANAGER_ONLY = new Set(NAV.filter((n) => n.manager).map((n) => n.path));
 const root = document.getElementById('app');

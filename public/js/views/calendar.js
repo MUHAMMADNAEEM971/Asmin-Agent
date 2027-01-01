@@ -5,6 +5,7 @@ import { get } from '../api.js';
 import { state, store } from '../state.js';
 import { taskRow, emptyState, loading } from '../components.js';
 import { updateFields } from '../actions.js';
+import { openMeeting, meetingForm, meetingTime } from './meetings.js';
 
 const PRIO_ORDER = { urgent: 0, high: 1, medium: 2, low: 3 };
 const byTime = (a, b) => (a.due_time ?? '99') .localeCompare(b.due_time ?? '99') || PRIO_ORDER[a.priority] - PRIO_ORDER[b.priority];
@@ -18,6 +19,8 @@ export default {
     let selected = localDateStr();
     let tasks = [];
     let unscheduled = [];
+    let meetings = [];
+    const meetingsOn = (ds) => meetings.filter((m) => m.date === ds);
     const savePrefs = () => store.set('calendarPrefs', prefs);
 
     const prevBtn = h('button', { class: 'btn btn-outline btn-icon', type: 'button', 'aria-label': 'Previous month', onclick: () => shift(-1) }, icon('chevronLeft'));
@@ -77,11 +80,13 @@ export default {
       const my = ++seq;
       const { from, to } = range();
       const overdueQ = prefs.view === 'agenda' && cursor === localDateStr() ? get(`/tasks?due=overdue&today=${localDateStr()}&sort=due`) : Promise.resolve([]);
-      const [inRange, noDate, overdue] = await Promise.all([
+      const [inRange, noDate, overdue, mts] = await Promise.all([
         get(`/tasks?from=${from}&to=${to}&sort=due&limit=1000`),
         get('/tasks?due=none&open=1&sort=priority&limit=60'),
         overdueQ,
+        get(`/meetings?from=${from}&to=${to}&scope=mine`).catch(() => []),
       ]);
+      meetings = mts;
       if (my !== seq) return;
       tasks = [...overdue.filter((t) => !inRange.some((x) => x.id === t.id)), ...inRange];
       unscheduled = noDate;
@@ -146,6 +151,13 @@ export default {
       }, t.due_time ? h('b', {}, fmtTime(t.due_time)) : null, t.title), t);
     }
 
+    function meetingChip(m) {
+      return h('span', {
+        class: 'cal-chip meeting', 'data-meeting-id': m.id, title: `${m.title} · ${meetingTime(m)}${m.location ? ` · ${m.location}` : ''}`,
+        onclick: (e) => { e.stopPropagation(); openMeeting(m.id, load); },
+      }, h('b', {}, m.all_day ? 'All day' : m.start_time), m.title);
+    }
+
     function heatClass(n) { return n >= 6 ? 'heat-4' : n >= 4 ? 'heat-3' : n >= 2 ? 'heat-2' : n >= 1 ? 'heat-1' : ''; }
 
     function monthView(list) {
@@ -160,6 +172,11 @@ export default {
         const dayTasks = list.filter((t) => t.due_date === ds).sort(byTime);
         const open = dayTasks.filter((t) => t.status !== 'done').length;
         const overdue = ds < today && open > 0;
+        // Up to 3 chips a day: meetings first (at most 2), then tasks.
+        const dayMeetings = meetingsOn(ds);
+        const mShow = dayMeetings.slice(0, 2);
+        const tShow = dayTasks.slice(0, Math.max(1, 3 - mShow.length));
+        const more = dayMeetings.length - mShow.length + dayTasks.length - tShow.length;
         const cls = ['cal-day', dt.getMonth() !== month && 'other', [0, 6].includes(dt.getDay()) && 'weekend', ds === today && 'today', ds === selected && 'selected', heatClass(open), overdue && 'has-overdue'].filter(Boolean).join(' ');
         cal.append(dropTarget(h('div', {
           class: cls, role: 'button', tabindex: '0', 'data-date': ds,
@@ -174,8 +191,9 @@ export default {
           ondblclick: () => ctx.newTask({ due_date: ds }),
         },
         h('span', { class: 'cal-top' }, h('span', { class: 'cal-num' }, String(dt.getDate())), open ? h('span', { class: 'cal-count' }, String(open)) : null),
-        dayTasks.slice(0, 3).map(chip),
-        dayTasks.length > 3 ? h('span', { class: 'cal-more' }, `+${dayTasks.length - 3} more`) : null,
+        mShow.map(meetingChip),
+        tShow.map(chip),
+        more ? h('span', { class: 'cal-more' }, `+${more} more`) : null,
         dayTasks.length ? h('span', { class: 'cal-dots', 'aria-hidden': 'true' }, dayTasks.slice(0, 4).map((t) => h('span', { class: ['high', 'urgent'].includes(t.priority) ? 'hi' : '' }))) : null), ds));
       }
       return cal;
@@ -193,11 +211,14 @@ export default {
             h('span', { class: 'muted small' }, dt.toLocaleDateString(undefined, { weekday: 'short' })),
             h('span', { class: 'week-num' }, String(dt.getDate())),
             h('span', { class: 'chip' }, String(dayTasks.filter((t) => t.status !== 'done').length))),
-          h('div', { class: 'week-list' }, dayTasks.length ? dayTasks.map((t) => dragSource(h('button', {
+          h('div', { class: 'week-list' }, meetingsOn(ds).map((m) => h('button', {
+            class: 'week-card meeting', type: 'button', 'data-meeting-id': m.id, onclick: () => openMeeting(m.id, load),
+          }, h('span', { class: 'wc-time' }, meetingTime(m)), h('span', { class: 'wc-title' }, m.title), h('span', { class: 'wc-meta' }, m.location || 'Meeting'))),
+          dayTasks.length ? dayTasks.map((t) => dragSource(h('button', {
             class: `week-card ${t.priority}${t.status === 'done' ? ' done' : ''}`, type: 'button', 'data-task-id': t.id, onclick: () => ctx.openTask(t.id),
           }, h('span', { class: 'wc-time' }, t.due_time ? fmtTime(t.due_time) : 'All day'), h('span', { class: 'wc-title' }, t.title),
           h('span', { class: 'wc-meta' }, avatar(state.usersById[t.assignee_id]), t.category !== 'general' ? catLabel(t.category) : '')), t))
-            : h('span', { class: 'muted small week-empty' }, 'Free')),
+            : meetingsOn(ds).length ? null : h('span', { class: 'muted small week-empty' }, 'Free')),
           h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => ctx.newTask({ due_date: ds }), 'aria-label': `Add task on ${dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}` }, icon('plus'), 'Add')), ds);
       }));
     }
@@ -221,12 +242,17 @@ export default {
     function drawDay(list) {
       const items = list.filter((t) => t.due_date === selected).sort(byTime);
       const label = parseLocalDate(selected).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+      const dayMeetings = meetingsOn(selected);
       dayPanel.replaceChildren(
         h('div', { class: 'section-title' }, h('h2', {}, label),
-          h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => ctx.newTask({ due_date: selected }) }, icon('plus'), 'Add on this day')),
+          h('span', { class: 'row-gap' },
+            h('button', { class: 'btn btn-outline btn-sm', type: 'button', 'data-testid': 'cal-new-meeting', onclick: () => meetingForm(null, { date: selected }).then((r) => r && load()) }, icon('users'), 'Meeting'),
+            h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => ctx.newTask({ due_date: selected }) }, icon('plus'), 'Add on this day'))),
+        dayMeetings.length ? h('div', { class: 'card mt-list', 'data-testid': 'day-meetings' }, dayMeetings.map((m) => h('button', { class: 'mt-row', type: 'button', onclick: () => openMeeting(m.id, load) },
+          h('span', { class: 'mt-time' }, meetingTime(m)), h('span', { class: 'mt-main' }, h('b', {}, m.title), h('span', { class: 'muted small' }, [m.location, `by ${m.organizer_name}`].filter(Boolean).join(' · ')))))) : null,
         items.length
           ? h('div', { class: 'card task-list', role: 'list', 'data-testid': 'day-tasks' }, items.map((t) => taskRow(t, { onOpen: (x) => ctx.openTask(x.id) })))
-          : h('div', { class: 'card' }, emptyState({ iconName: 'calendar', title: 'Nothing due', text: 'No tasks are due on this day.' })));
+          : dayMeetings.length ? null : h('div', { class: 'card' }, emptyState({ iconName: 'calendar', title: 'Nothing due', text: 'No tasks are due on this day.' })));
     }
 
     function drawTray() {

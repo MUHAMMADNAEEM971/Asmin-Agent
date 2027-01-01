@@ -6,7 +6,7 @@ import { store } from './state.js';
 import { sheet } from './ui.js';
 
 const OFFSET_MIN = { at_due: 0, '1h': 60, '1d': 1440, '2d': 2880, '1w': 10080 };
-const KIND_ICON = { assigned: 'user', comment: 'comment', mention: 'comment', unblocked: 'link', report: 'chart', alert_warranty: 'laptop', alert_stock: 'layers', alert_bill: 'wallet' };
+const KIND_ICON = { assigned: 'user', comment: 'comment', mention: 'comment', unblocked: 'link', report: 'chart', alert_warranty: 'laptop', alert_stock: 'layers', alert_bill: 'wallet', meeting: 'users' };
 
 /** When does this task's reminder fire? (All-day tasks count as due at 9:00.) */
 export function reminderAt(task) {
@@ -61,7 +61,7 @@ export function notificationBell({ openTask }) {
       h('div', { class: 'notif-group' }, h('div', { class: 'label' }, 'Activity'),
         data.items.length ? data.items.map((n) => h('button', {
           class: `notif${n.read_at ? '' : ' unread'}`, type: 'button',
-          onclick: async () => { s.close(); if (!n.read_at) post('/notifications/read', { ids: [n.id] }).then(refresh).catch(() => {}); if (n.task_id) openTask(n.task_id); else if (n.kind === 'access_request') location.hash = '#/users'; else if (n.kind === 'office_request') location.hash = '#/office'; else if (n.kind === 'announcement') location.hash = '#/home'; else if (n.kind === 'report') { store.set('reportsTab', 'auto'); location.hash = '#/reports'; } else if (n.kind === 'alert_warranty') { store.set('assetFilters', { status: '', category: '', warranty: /ends|in \d+ days|need/.test(n.message) ? 'expiring' : 'expired' }); location.hash = '#/assets'; if (location.hash === '#/assets') window.dispatchEvent(new HashChangeEvent('hashchange')); } else if (n.kind === 'alert_stock' || n.kind === 'alert_bill') { store.set('officeTab', n.kind === 'alert_stock' ? 'supplies' : 'bills'); location.hash = '#/office'; if (location.hash === '#/office') window.dispatchEvent(new HashChangeEvent('hashchange')); } },
+          onclick: async () => { s.close(); if (!n.read_at) post('/notifications/read', { ids: [n.id] }).then(refresh).catch(() => {}); if (n.task_id) openTask(n.task_id); else if (n.kind === 'access_request') location.hash = '#/users'; else if (n.kind === 'office_request') location.hash = '#/office'; else if (n.kind === 'announcement') location.hash = '#/home'; else if (n.kind === 'meeting') location.hash = '#/meetings'; else if (n.kind === 'report') { store.set('reportsTab', 'auto'); location.hash = '#/reports'; } else if (n.kind === 'alert_warranty') { store.set('assetFilters', { status: '', category: '', warranty: /ends|in \d+ days|need/.test(n.message) ? 'expiring' : 'expired' }); location.hash = '#/assets'; if (location.hash === '#/assets') window.dispatchEvent(new HashChangeEvent('hashchange')); } else if (n.kind === 'alert_stock' || n.kind === 'alert_bill') { store.set('officeTab', n.kind === 'alert_stock' ? 'supplies' : 'bills'); location.hash = '#/office'; if (location.hash === '#/office') window.dispatchEvent(new HashChangeEvent('hashchange')); } },
         }, h('span', { class: 'notif-icon' }, icon(KIND_ICON[n.kind] ?? 'bell')),
         h('span', { class: 'notif-body' }, h('span', {}, n.message), h('span', { class: 'muted small' }, timeAgo(n.created_at)))))
           : h('p', { class: 'muted small' }, 'Nothing yet. You will see it here when someone assigns you a task, comments, or mentions you with @name.')));

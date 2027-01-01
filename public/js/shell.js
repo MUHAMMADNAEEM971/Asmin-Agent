@@ -19,6 +19,7 @@ export const NAV = [
   { path: '/dashboard', label: 'Dashboard', icon: 'gauge', manager: true },
   { path: '/employees', label: 'Employees', icon: 'idcard', manager: true },
   { path: '/assets', label: 'Assets', icon: 'laptop', manager: true },
+  { path: '/meetings', label: 'Meetings', icon: 'users' },
   { path: '/office', label: 'Office tools', short: 'Office', icon: 'building' },
   { section: 'Admin' },
   { path: '/trash', label: 'Trash', icon: 'trash' },
