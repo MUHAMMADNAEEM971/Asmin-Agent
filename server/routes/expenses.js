@@ -187,6 +187,20 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
       months[m] ??= { month: m, spent: 0, received: 0 };
       months[m][e.kind === 'expense' ? 'spent' : 'received'] += e.amount;
     }
+    // Yearly summary (every year) and month-by-month totals inside the chosen period (e.g. a whole year).
+    const years = {};
+    for (const e of all) {
+      const y = e.date.slice(0, 4);
+      years[y] ??= { year: y, spent: 0, received: 0, count: 0 };
+      years[y][e.kind === 'expense' ? 'spent' : 'received'] += e.amount;
+      years[y].count += 1;
+    }
+    const inMonths = {};
+    for (const e of period) {
+      const m = e.date.slice(0, 7);
+      inMonths[m] ??= { month: m, spent: 0, received: 0 };
+      inMonths[m][e.kind === 'expense' ? 'spent' : 'received'] += e.amount;
+    }
     const before = all.filter((e) => from && e.date < from);
     const openingBalance = before.reduce((a, e) => a + (e.kind === 'received' ? e.amount : -e.amount), 0);
     const closing = all.filter((e) => !to || e.date <= to).reduce((a, e) => a + (e.kind === 'received' ? e.amount : -e.amount), 0);
@@ -201,6 +215,8 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
       byCategory: Object.entries(byCat).map(([category, amount]) => ({ category, amount: amount / 100 })).sort((a, b) => b.amount - a.amount),
       byMonth: Object.values(months).sort((a, b) => a.month.localeCompare(b.month)).slice(-12)
         .map((m) => ({ ...m, spent: m.spent / 100, received: m.received / 100 })),
+      byYear: Object.values(years).sort((a, b) => b.year.localeCompare(a.year)).map((y) => ({ ...y, spent: y.spent / 100, received: y.received / 100 })),
+      periodMonths: Object.values(inMonths).sort((a, b) => a.month.localeCompare(b.month)).map((m) => ({ ...m, spent: m.spent / 100, received: m.received / 100 })),
       months: [...new Set(all.map((e) => e.date.slice(0, 7)))].sort().reverse(),
       funds: funds(),
     });

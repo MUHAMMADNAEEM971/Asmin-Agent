@@ -21,7 +21,7 @@ const fmtMonth = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString(undefine
 const fmtMonthShort = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
 const monthEnd = (m) => { const [y, mo] = m.split('-').map(Number); return `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`; };
 
-function readBase64(file) {
+export function readBase64(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
@@ -33,7 +33,7 @@ const MAX_RECEIPT_MB = 10;
 const MAX_RECEIPTS = 10;
 const touch = () => window.matchMedia?.('(pointer: coarse)').matches;
 /** Phone photos are often 3–12 MB: shrink large ones to a sharp 2000 px JPEG before upload. */
-async function shrinkImage(file) {
+export async function shrinkImage(file) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !window.createImageBitmap) return file;
   try {
     const bmp = await createImageBitmap(file);
@@ -128,11 +128,15 @@ export default {
     function fillPeriodSelect(months) {
       const set = new Set([thisMonth, ...months]);
       const opts = [...set].sort().reverse().map((m) => h('option', { value: `month:${m}` }, m === thisMonth ? `This month (${fmtMonth(m)})` : fmtMonth(m)));
-      periodSel.replaceChildren(...opts, h('option', { value: 'all' }, 'All time'));
+      const years = [...new Set([...set].map((m) => m.slice(0, 4)))].sort().reverse();
+      periodSel.replaceChildren(h('optgroup', { label: 'Month' }, ...opts),
+        h('optgroup', { label: 'Whole year' }, ...years.map((y) => h('option', { value: `year:${y}` }, `Year ${y}`))),
+        h('option', { value: 'all' }, 'All time'));
       if (![...periodSel.options].some((o) => o.value === f.period)) f.period = 'all';
       periodSel.value = f.period;
     }
-    const range = () => (f.period.startsWith('month:') ? { from: `${f.period.slice(6)}-01`, to: monthEnd(f.period.slice(6)) } : {});
+    const range = () => (f.period.startsWith('month:') ? { from: `${f.period.slice(6)}-01`, to: monthEnd(f.period.slice(6)) }
+      : f.period.startsWith('year:') ? { from: `${f.period.slice(5)}-01-01`, to: `${f.period.slice(5)}-12-31` } : {});
     const query = (extra = {}) => {
       const p = new URLSearchParams();
       if (f.fund !== 'all') p.set('fund', f.fund);
@@ -162,14 +166,15 @@ export default {
       const t = r.totals;
       const selectedFunds = f.fund === 'all' ? r.funds : r.funds.filter((x) => String(x.id) === String(f.fund));
       const balanceNow = selectedFunds.reduce((a, x) => a + x.balance, 0);
-      const periodName = f.period === 'all' ? 'All time' : fmtMonth(f.period.slice(6));
+      const isYear = f.period.startsWith('year:');
+      const periodName = f.period === 'all' ? 'All time' : isYear ? `Year ${f.period.slice(5)}` : fmtMonth(f.period.slice(6));
       // Native append() would print a skipped (null) section as the text "null", so drop those first.
       body.append(...[
         h('div', { class: 'grid-stats xp-tiles' },
           tile('Balance now', fmtMoney(balanceNow), f.fund === 'all' ? `${selectedFunds.length} fund${selectedFunds.length === 1 ? '' : 's'}` : selectedFunds[0]?.name, balanceNow < 0 ? 'attention' : 'brand', balanceNow < 0 ? 'Overspent: more was paid out than came in.' : null),
           tile('Spent', fmtMoney(t.spent), periodName),
           tile('Received', fmtMoney(t.received), periodName),
-          tile('Entries', String(t.count), f.period === 'all' ? 'all time' : `balance at month end ${fmtMoney(t.closingBalance)}`)),
+          tile('Entries', String(t.count), f.period === 'all' ? 'all time' : `balance at ${isYear ? 'year' : 'month'} end ${fmtMoney(t.closingBalance)}`)),
         f.fund === 'all' && r.funds.length > 1 ? h('div', { class: 'xp-funds', 'data-testid': 'xp-funds' }, r.funds.map((x) => h('button', {
           class: `card xp-fund ${x.balance < 0 ? 'negative' : ''}`, type: 'button', 'aria-label': `${x.name}: balance ${fmtMoney(x.balance)}. Show only this fund`,
           onclick: () => { f.fund = String(x.id); store.set('xpFund', f.fund); load(); },
@@ -177,12 +182,24 @@ export default {
         h('div', { class: 'report-grid' },
           h('section', { class: 'card card-pad report-card', 'data-testid': 'xp-chart-category' }, h('h2', {}, `Spent by category · ${periodName}`),
             hbarChart({ rows: r.byCategory, value: (g) => g.amount, label: (g) => catLabel[g.category] ?? g.category, format: fmtMoney, caption: `Money spent by category, ${periodName}`, valueName: 'Spent' })),
-          h('section', { class: 'card card-pad report-card', 'data-testid': 'xp-chart-month' }, h('h2', {}, 'Spent and received per month'),
-            r.byMonth.length ? groupedChart({
-              items: r.byMonth, series: [{ key: 'spent', label: 'Spent' }, { key: 'received', label: 'Received' }],
+          h('section', { class: 'card card-pad report-card', 'data-testid': 'xp-chart-month' }, h('h2', {}, isYear ? `Spent and received per month · ${periodName}` : 'Spent and received per month'),
+            (isYear ? r.periodMonths : r.byMonth).length ? groupedChart({
+              items: isYear ? r.periodMonths : r.byMonth, series: [{ key: 'spent', label: 'Spent' }, { key: 'received', label: 'Received' }],
               xLabel: (m) => fmtMonthShort(m.month), title: (m) => fmtMonth(m.month), format: fmtMoney, tick: fmtCompact, caption: 'Money spent and received per month', firstColumn: 'Month',
             }) : h('p', { class: 'muted small' }, 'Nothing yet.'))),
+        r.byYear?.length ? yearTable(r.byYear) : null,
         entryList(r)].filter(Boolean));
+    }
+
+    // Yearly summary: every year's totals; choosing a year opens it.
+    function yearTable(rows) {
+      return h('section', { class: 'card card-pad', 'data-testid': 'xp-years' }, h('h2', {}, 'Yearly summary'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'table report-table' },
+          h('thead', {}, h('tr', {}, ['Year', 'Spent', 'Received', 'Difference', 'Entries'].map((c, i) => h('th', { scope: 'col', class: i ? 'num-cell' : '' }, c)))),
+          h('tbody', {}, rows.map((y) => h('tr', { 'data-year': y.year },
+            h('td', {}, h('button', { class: 'link-like', type: 'button', onclick: () => { f.period = `year:${y.year}`; store.set('xpPeriod', f.period); load(); } }, y.year)),
+            h('td', { class: 'num-cell' }, fmtMoney(y.spent)), h('td', { class: 'num-cell' }, fmtMoney(y.received)),
+            h('td', { class: 'num-cell' }, fmtMoney(y.received - y.spent)), h('td', { class: 'num-cell' }, String(y.count))))))));
     }
 
     function tile(label, value, sub, cls = '', note = null) {

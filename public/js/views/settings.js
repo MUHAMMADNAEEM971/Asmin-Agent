@@ -292,6 +292,8 @@ function storageSection() {
         h('dt', {}, 'Daily backups'), h('dd', { 'data-testid': 'storage-backups' }, s.backups?.length ? `${s.backups.length} kept, newest ${s.backups[0].name.slice(6, 16)}` : 'none yet'),
         h('dt', {}, 'Version'), h('dd', {}, s.build)),
       h('a', { class: 'btn btn-outline btn-wrap', href: '/api/system/backup', download: '', 'data-testid': 'download-db-backup' }, icon('download'), 'Download full database backup'),
+      h('a', { class: 'btn btn-outline btn-wrap', href: '/api/system/backup-with-files', download: '', 'data-testid': 'download-files-backup' }, icon('download'), 'Download database and uploaded files (.zip)'),
+      h('p', { class: 'muted small', style: 'margin:0' }, 'Daily backups cover the database. Keep a copy of the .zip too: it also holds attachments, receipts, employee documents and bill invoices.'),
       h('p', { class: 'muted small', style: 'margin:0' }, '"Data ID" never changes for the same database, and "Server starts" goes up after each update or restart. A backup is saved in the backups folder next to the database every day.'));
   }).catch((err) => sec.replaceChildren(h('h2', {}, 'Data storage'), h('p', { class: 'field-error' }, err.message)));
   return sec;

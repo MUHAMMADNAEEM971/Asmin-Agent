@@ -1,13 +1,15 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2027-01-01 · **Build:** branch `claude/admin-task-manager-prd` (release 12: bell alerts)
+**Date:** 2027-01-01 · **Build:** branch `claude/admin-task-manager-prd` (release 13: final audit)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **105 / 105 passed** |
-| End-to-end tests (Playwright), release 12 (bell alerts) | **1035 passed, 0 failed**, 112 skipped on purpose |
+| Unit tests (`node:test`) | **110 / 110 passed** |
+| End-to-end tests (Playwright), release 13 (final audit) | **1089 passed, 0 failed**, 112 skipped on purpose |
+| Database upgrade v12 → v13 | Accounts and tasks kept, `before-v13` backup written, new table added |
+| End-to-end tests, release 12 (bell alerts) | 1035 passed, 0 failed |
 | Database upgrade v11 → v12 | Accounts and tasks kept, `before-v12` backup written, new table added |
 | End-to-end tests, release 11 (automatic reports) | 1011 passed, 0 failed |
 | Database upgrade v10 → v11 | Accounts and tasks kept, `before-v11` backup written, new tables added |
@@ -212,6 +214,12 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Bills: overdue and due-soon totals, mark paid and undo; view-only Expenses access can see but not change bills.
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
+
+### Release 13: final audit (`asset-repairs.spec.js`, `finance-extras.spec.js`, `tests/unit/bill-files-years.test.js`)
+- ✅ Repairs: send for repair → under repair → finish with cost and result → available; history has both steps. Warranty filters "ends in 30 days" and "expired" show the right equipment.
+- ✅ Bill invoices: add PDF/photo, count on the bill, download, remove and restore (row kept). Yearly expense summary: totals per year, a year's opening balance and month-by-month totals; export follows the year.
+- ✅ Backup with files: one .zip with the database and every uploaded file; audited.
+- ⛔ Repair without a description, finishing twice, members logging repairs; wrong file types, fake images, files on a removed bill, view-only or no Expenses access adding/removing; reversed year dates; managers and signed-out visitors downloading the files backup.
 
 ### Release 12: bell alerts (`alerts.spec.js`, `tests/unit/alerts.test.js`)
 - ✅ Warranties: one alert at 30 days, at 7 days and when ended; several become one message; never repeated.

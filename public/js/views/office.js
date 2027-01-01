@@ -6,6 +6,7 @@ import { state, isManager, store } from '../state.js';
 import { confirmDialog, toast, toastError } from '../ui.js';
 import { loading, emptyState } from '../components.js';
 import { canSeeExpenses } from '../shell.js';
+import { readBase64, shrinkImage } from './expenses.js';
 import { pageModal, details, select, input, datalistInput, labelled, formDialog, exportButton, fmtDate, fmtRs, statTile } from '../records.js';
 
 const BILL_KIND = { electricity: 'Electricity', gas: 'Gas', water: 'Water', internet: 'Internet', phone: 'Phone', rent: 'Rent', maintenance: 'Building maintenance', other: 'Other' };
@@ -295,7 +296,10 @@ async function bills(box) {
         h('td', { 'data-label': 'Amount' }, fmtRs(b.amount)),
         h('td', { 'data-label': 'Due', class: b.overdue ? 'warn-text' : '' }, fmtDate(b.due_date)),
         h('td', { 'data-label': 'Status' }, b.status === 'paid' ? h('span', { class: 'chip chip-brand' }, `Paid ${fmtDate(b.paid_on)}`) : h('span', { class: 'chip chip-accent' }, b.overdue ? 'Overdue' : 'Unpaid')),
-        h('td', { style: 'text-align:right' }, !r.canEdit ? null : [
+        h('td', { style: 'text-align:right' }, h('button', {
+          class: 'btn btn-sm btn-ghost', type: 'button', 'data-testid': 'bill-files', 'aria-label': `Invoices for ${BILL_KIND[b.kind]} bill (${b.files})`,
+          onclick: () => billFiles(b, r.canEdit, load),
+        }, icon('paperclip'), b.files ? String(b.files) : null), !r.canEdit ? null : [
           b.status === 'unpaid' ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', 'data-testid': 'bill-pay', onclick: () => payBill(b, load) }, 'Mark paid')
             : h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: async () => { try { await post(`/bills/${b.id}/unpay`); toast('Marked unpaid'); } catch (err) { toastError(err); } load(); } }, 'Undo paid'),
           h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => editBill(b, vendorsList, load) }, 'Edit'),
@@ -329,6 +333,50 @@ function editBill(cur, vendorsList, onDone) {
       return cur ? patch(`/bills/${b.id}`, { ...body, version: b.version }) : post('/bills', body);
     },
   }).then((r) => { if (r) { toast(cur ? 'Saved' : 'Bill added', { type: 'success' }); onDone?.(); } });
+}
+// Invoice and receipt files on a bill (PDF or photo).
+const BILL_FILE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx,.xls,.xlsx,.txt,.csv';
+function billFiles(b, canEdit, onChange) {
+  const box = h('div', { class: 'rec-detail', 'data-testid': 'bill-file-list' }, loading());
+  let changed = false;
+  const m = pageModal({ title: `${BILL_KIND[b.kind]} bill · ${fmtRs(b.amount)} · invoices`, label: 'bill-files', body: box, onClose: () => { if (changed) onChange(); } });
+  const picker = h('input', { type: 'file', hidden: true, multiple: true, accept: BILL_FILE_ACCEPT, 'data-testid': 'bill-file-input' });
+  picker.addEventListener('change', async () => {
+    const files = [...picker.files]; picker.value = '';
+    for (const raw of files) {
+      try {
+        const file = await shrinkImage(raw);
+        await post(`/bills/${b.id}/files`, { filename: file.name, data: await readBase64(file) });
+        toast(`${file.name} added`, { type: 'success' });
+        changed = true;
+      } catch (err) { toastError(err); }
+    }
+    draw();
+  });
+  async function draw() {
+    let r;
+    try { r = await get(`/bills/${b.id}/files`); } catch (err) { box.replaceChildren(h('p', { class: 'field-error' }, err.message)); return; }
+    box.replaceChildren(
+      canEdit ? h('div', { class: 'rec-actions' }, h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'bill-file-add', onclick: () => picker.click() }, icon('paperclip'), 'Add invoice or receipt'), picker,
+        h('span', { class: 'muted small' }, 'PDF or photo, up to 10 MB each.')) : null,
+      r.files.length ? h('ul', { class: 'rec-list' }, r.files.map((f) => h('li', { 'data-testid': 'bill-file' },
+        h('a', { class: 'grow', href: `/api/bill-files/${f.id}?inline=1`, target: '_blank', rel: 'noopener' }, icon(f.image ? 'image' : 'file'), ` ${f.filename}`),
+        h('span', { class: 'muted small' }, `${Math.max(1, Math.round(f.size / 1024))} KB · ${f.user_name ?? ''}`),
+        h('a', { class: 'btn btn-sm btn-ghost btn-icon', href: `/api/bill-files/${f.id}`, download: '', 'aria-label': `Download ${f.filename}` }, icon('download')),
+        canEdit ? h('button', {
+          class: 'btn btn-sm btn-ghost btn-icon', type: 'button', 'aria-label': `Remove ${f.filename}`,
+          onclick: async () => {
+            try {
+              await del(`/bill-files/${f.id}`); changed = true;
+              toast('File removed', { action: { label: 'Undo', onClick: async () => { await post(`/bill-files/${f.id}/restore`); draw(); } } });
+            } catch (err) { toastError(err); }
+            draw();
+          },
+        }, icon('trash')) : null)))
+        : h('p', { class: 'muted' }, canEdit ? 'No invoice yet. Add the bill PDF or a photo of it.' : 'No invoice has been added.'));
+  }
+  draw();
+  return m;
 }
 function payBill(b, onDone) {
   return formDialog({

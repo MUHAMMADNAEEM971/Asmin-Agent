@@ -1049,7 +1049,7 @@ button.rec-stat:hover { border-color: var(--brand); }
 .field-inline { display: inline-flex; align-items: center; gap: 8px; }
 .run-actions { text-align: right; white-space: nowrap; }
 .run-actions .btn { margin-left: 4px; }
-.report-table .num-cell { text-align: right; }
+.report-table .num-cell { text-align: right; white-space: nowrap; }
 
 /* A window without fields takes focus itself (for Escape); no ring around the whole window. */
 .modal:focus { outline: none; }

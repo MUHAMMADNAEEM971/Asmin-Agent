@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import JSZip from 'jszip';
 import { listBackups } from '../storage.js';
 
 export function buildId(dir) {
@@ -38,7 +39,7 @@ export function recordBoot(db, now = Date.now()) {
   return count;
 }
 
-export function mountSystem(app, { db, wrap, requireAuth, requireRole, publicDir, storageInfo, audit }) {
+export function mountSystem(app, { db, wrap, requireAuth, requireRole, publicDir, storageInfo, audit , filesDir }) {
   const build = buildId(publicDir);
   app.get('/api/version', wrap((req, res) => {
     const get = (k) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value;
@@ -76,5 +77,43 @@ export function mountSystem(app, { db, wrap, requireAuth, requireRole, publicDir
     res.setHeader('Cache-Control', 'no-store');
     res.download(file, `opsly-backup-${new Date().toISOString().slice(0, 10)}.db`, () => fs.rmSync(dir, { recursive: true, force: true }));
   }));
+  // Database + every uploaded file (task attachments, receipts, employee documents, bill invoices) in
+  // one .zip, so a lost server can be rebuilt completely. Files are added as they are (no re-compression).
+  const MAX_FILES_BACKUP = 500 * 1024 * 1024;
+  app.get('/api/system/backup-with-files', requireAuth, requireRole('admin'), (req, res, next) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-zip-'));
+    const done = () => fs.rmSync(tmp, { recursive: true, force: true });
+    try {
+      const files = [];
+      let total = 0;
+      const walk = (d, rel) => {
+        if (!d || !fs.existsSync(d)) return;
+        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+          const full = path.join(d, e.name);
+          if (e.isDirectory()) walk(full, `${rel}${e.name}/`);
+          else if (e.isFile()) { files.push([full, `${rel}${e.name}`]); total += fs.statSync(full).size; }
+        }
+      };
+      walk(filesDir, 'attachments/');
+      if (total > MAX_FILES_BACKUP) {
+        done();
+        return res.status(413).json({ error: `Uploaded files are ${Math.round(total / 1048576)} MB, too large for one download. Download the attachments folder with the hosting File Manager instead.` });
+      }
+      const dbFile = path.join(tmp, 'opsly.db');
+      db.exec(`VACUUM INTO '${dbFile.replace(/'/g, "''")}'`);
+      const zip = new JSZip();
+      zip.file('opsly.db', fs.readFileSync(dbFile));
+      for (const [full, rel] of files) zip.file(rel, fs.readFileSync(full), { compression: 'STORE' });
+      zip.file('README.txt', 'Opsly backup: opsly.db is the database; attachments/ holds the uploaded files.\r\nTo restore, see docs/DEPLOY-HOSTINGER.md ("To restore a backup").\r\n');
+      audit?.(req, 'backup.downloaded', 'database+files', { files: files.length, fileBytes: total });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="opsly-backup-with-files-${new Date().toISOString().slice(0, 10)}.zip"`);
+      res.setHeader('Cache-Control', 'no-store');
+      zip.generateNodeStream({ type: 'nodebuffer', streamFiles: true, compression: 'DEFLATE' })
+        .on('error', (err) => { done(); next(err); })
+        .on('end', done)
+        .pipe(res);
+    } catch (err) { done(); next(err); }
+  });
   return { build };
 }

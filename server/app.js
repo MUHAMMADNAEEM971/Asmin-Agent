@@ -34,6 +34,7 @@ import { mountBills } from './routes/bills.js';
 import { mountAnnouncements } from './routes/announcements.js';
 import { mountAutoReports } from './routes/autoReports.js';
 import { mountAlerts } from './routes/alerts.js';
+import { mountBillFiles } from './routes/billFiles.js';
 import { mountExpenses } from './routes/expenses.js';
 import os from 'node:os';
 
@@ -83,7 +84,7 @@ export function createApp({
   // File uploads for import arrive as base64 inside JSON; only that route accepts large bodies.
   app.use('/api/import/parse', express.json({ limit: '15mb' }));
   app.use('/api/tasks/:id/attachments', express.json({ limit: '15mb' }));
-  app.use(['/api/expenses/import/preview', '/api/expenses/import/commit', '/api/expenses/:id/receipts'], express.json({ limit: '15mb' }));
+  app.use(['/api/expenses/import/preview', '/api/expenses/import/commit', '/api/expenses/:id/receipts', '/api/bills/:id/files'], express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '100kb' }));
   // After a stock or bill change succeeds, check bell alerts at once (low stock, bills due).
   let alertCheck = null;
@@ -227,7 +228,7 @@ export function createApp({
   const authCtx = { db, audit, startSession, wrap, requireAuth, requireRole, publicUser, now, maxFailedLogins, lockMs, loginRateLimit, tx };
   mountTwoFactor(app, authCtx);
   mountPasswordReset(app, { db, audit, wrap, now, mailer, appOrigin, resetRateLimit });
-  const { build } = mountSystem(app, { db, audit, wrap, requireAuth, requireRole, publicDir: path.join(__dirname, '..', 'public'), storageInfo: storageInfo && { ...storageInfo, dbPath: dbPath === ':memory:' ? dbPath : path.resolve(dbPath) } });
+  const { build } = mountSystem(app, { db, audit, wrap, requireAuth, requireRole, publicDir: path.join(__dirname, '..', 'public'), filesDir: attachmentsDir, storageInfo: storageInfo && { ...storageInfo, dbPath: dbPath === ':memory:' ? dbPath : path.resolve(dbPath) } });
   const accessRequests = mountAccessRequests(app, { db, audit, wrap, now, mailer, appOrigin, requireAuth, requireRole, requestRateLimit });
 
   app.post('/api/auth/login', rateLimiter({ windowMs: MIN, max: loginRateLimit }), wrap((req, res) => {
@@ -886,6 +887,7 @@ export function createApp({
   mountOffice(app, { db, audit, wrap: awrap, requireAuth, tx, now, notify });
   mountSupplies(app, { db, audit, wrap: awrap, requireAuth, tx, now });
   mountBills(app, { db, audit, wrap: awrap, requireAuth, tx, now });
+  mountBillFiles(app, { db, dir: attachmentsDir, audit, wrap: awrap, requireAuth, tx, now });
   mountAnnouncements(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify });
   const autoReports = mountAutoReports(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify, mailer, appOrigin });
   const alerts = mountAlerts(app, { db, audit, wrap: awrap, requireAuth, requireRole, now, notify, tx });

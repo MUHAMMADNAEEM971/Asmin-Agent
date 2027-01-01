@@ -41,7 +41,8 @@ export function mountBills(app, { db, audit, wrap, requireAuth, tx, now }) {
     if (has(b, 'notes')) v.notes = longText(b.notes, 1000);
     return v;
   }
-  const LIST = 'SELECT b.*, v.name AS vendor_name FROM bills b LEFT JOIN vendors v ON v.id = b.vendor_id';
+  const LIST = `SELECT b.*, v.name AS vendor_name, (SELECT COUNT(*) FROM bill_files f WHERE f.bill_id = b.id AND f.deleted_at IS NULL) AS files
+    FROM bills b LEFT JOIN vendors v ON v.id = b.vendor_id`;
   const pub = (b, t) => b && ({ ...b, amount: fromMinor(b.amount), overdue: b.status === 'unpaid' && b.due_date < t });
   const one = (id, t) => {
     const b = db.prepare(`${LIST} WHERE b.id = ?`).get(Number(id));

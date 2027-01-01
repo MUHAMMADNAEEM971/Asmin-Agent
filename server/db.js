@@ -321,7 +321,7 @@ export function openDb(dbPath) {
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
 // Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -376,6 +376,8 @@ function migrate(db, dbPath) {
   db.exec(AUTO_REPORTS);
   // Version 12: bell alerts already sent (warranties, low stock, bills). New table only.
   db.exec(ALERT_LOG);
+  // Version 13: invoice and receipt files on utility bills. New table only.
+  db.exec(BILL_FILES);
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
@@ -571,6 +573,24 @@ const ALERT_LOG = `
     BEGIN SELECT RAISE(ABORT, 'alert log is append-only'); END;
   CREATE TRIGGER IF NOT EXISTS alert_log_no_delete BEFORE DELETE ON alert_log
     BEGIN SELECT RAISE(ABORT, 'alert log is append-only'); END;
+`;
+
+const BILL_FILES = `
+  -- Invoice / receipt files on a bill. Removing a file only hides it (deleted_at); the file stays on disk.
+  CREATE TABLE IF NOT EXISTS bill_files (
+    id          INTEGER PRIMARY KEY,
+    bill_id     INTEGER NOT NULL REFERENCES bills(id),
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    filename    TEXT NOT NULL,
+    mime        TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    storage_key TEXT NOT NULL UNIQUE,
+    sha256      TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    deleted_at  INTEGER,
+    deleted_by  INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_bill_files ON bill_files(bill_id);
 `;
 
 export const EMPLOYEE_STATUSES = ['active', 'probation', 'on_leave', 'resigned', 'terminated'];

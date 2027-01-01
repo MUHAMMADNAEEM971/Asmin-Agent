@@ -133,6 +133,13 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - The account that did the first setup becomes **Super Admin**. Only a Super Admin can add, change, switch off or unlock other admins, so keep at least one other admin you trust, or keep your two-step backup codes safe.
 - After the update, check that `/api/version` still shows the same `data.id` (the live id is in `docs/HANDOFF.md`).
 
+## Updating to release 13 (final audit)
+
+Nothing to change in hPanel. The database goes to version 13 (one new table for bill invoices; a `.before-v13-` copy is saved first).
+
+- **Backups:** the daily backups hold the database only. Uploaded files (attachments, receipts, employee documents, bill invoices) live in `~/asmin-data/attachments`. Download **Settings → Data storage → Download database and uploaded files (.zip)** regularly, for example monthly, and keep it off the server.
+- **To restore from the .zip:** stop the app, put `opsly.db` at `~/asmin-data/asmin.db` (rename the current file first) and copy the `attachments` folder to `~/asmin-data/attachments`, then start the app.
+
 ## Updating to release 12 (bell alerts)
 
 Nothing to change in hPanel. The database goes to version 12 (one new table; a `.before-v12-` copy is saved first).

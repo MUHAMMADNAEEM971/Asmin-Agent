@@ -1,5 +1,7 @@
 # Opsly: audit, fixes and improvements (final report)
 
+> **Final audit (release 13, 2027-01-01):** all six areas checked against the original brief. Fixed: invoice files on bills, the yearly expense summary, and a database-plus-files backup (daily backups had no uploaded files); added browser tests for finishing repairs and warranty filters. Still not built (deferred by the owner): meeting and event scheduling, parked on branch `claude/ecstatic-wright-fkovf1`. Tests: unit 110/110, end-to-end 1089 passed, 0 failed.
+>
 > **Update (release 12):** bell alerts for warranties ending, low stock and bills due (once per stage, grouped, switchable in Settings). Tests: unit 105/105, end-to-end 1035 passed, 0 failed.
 >
 > **Update (release 11):** automatic Daily, Weekly and Monthly admin reports are now built: schedule, bell and dashboard notices, PDF and Excel, optional email. See `docs/HANDOFF.md` and `docs/QA-REPORT.md`. Tests: unit 101/101, end-to-end 1011 passed, 0 failed.
