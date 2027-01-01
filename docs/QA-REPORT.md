@@ -1,13 +1,15 @@
 # QA Report: Opsly (formerly Asmin) Admin Task Manager
 
-**Date:** 2027-01-01 · **Build:** branch `claude/admin-task-manager-prd` (release 10: office tools; live build `bec901add446`)
+**Date:** 2027-01-01 · **Build:** branch `claude/admin-task-manager-prd` (release 11: automatic reports)
 
 ## Result
 
 | Suite | Result |
 |---|---|
-| Unit tests (`node:test`) | **97 / 97 passed** |
-| End-to-end tests (Playwright), release 10 (office tools) | **992 passed, 0 failed**, 107 skipped on purpose |
+| Unit tests (`node:test`) | **101 / 101 passed** |
+| End-to-end tests (Playwright), release 11 (automatic reports) | **1011 passed, 0 failed**, 112 skipped on purpose |
+| Database upgrade v10 → v11 | Accounts and tasks kept, `before-v11` backup written, new tables added |
+| End-to-end tests, release 10 (office tools) | 992 passed, 0 failed |
 | End-to-end tests, release 9 (Super Admin, security) | 956 passed, 0 failed |
 | End-to-end tests, release 8 (dashboard) | 932 passed, 0 failed |
 | End-to-end tests, release 7 (employees, assets) | 920 passed, 0 failed |
@@ -209,6 +211,12 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 11: automatic reports (`auto-reports.spec.js`, `tests/unit/auto-reports.test.js`)
+- ✅ Periods: daily = yesterday, weekly = last Monday–Sunday, monthly = last month, in the office time zone, including daylight saving; next run time.
+- ✅ Turning a report on makes the latest one at once; each scheduled period is made once, even when checked repeatedly; switching off stops it.
+- ✅ The report counts tasks, petty cash, bills, requests, equipment, stock and people correctly; PDF and Excel (several sheets, numbers kept as numbers) download; the dashboard lists it; the bell says it is ready; email with a PDF goes to each recipient when SMTP is set.
+- ⛔ Members are refused; managers can't schedule or make reports; bad hour, weekday, day, time zone, recipients, dates (wrong order, over a year, future, impossible date) and stale versions are refused; managers without Expenses access never see money parts (list, view, Excel, email); saved reports can't be changed or deleted in the database; a hidden scheduled report is not made again.
+
 ### Unit tests (`tests/unit/core.test.js`, `tests/unit/import-export.test.js`, `tests/unit/totp.test.js`, `tests/unit/workflow.test.js`, `tests/unit/expenses.test.js`)
 - Authenticator codes match the official RFC 6238 / RFC 4226 test values; ±1 step drift; replay refused; backup codes are unique and hashed.
 - File names are cleaned (no folders or control characters) and file content must match its type.
@@ -254,6 +262,7 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 | 27 | Low | Phones: chart date labels overlapped. | Labels are spaced from the newest date. |
 | 28 | Medium (security) | Login history called an unknown email "Wrong password", and the setup sign-in was missing. | Shows "No such account"; setup is listed. |
 | 29 | Low | Phones: the announcement's "Got it" button dropped below the text. | The button stays on the right. |
+| 30 | Medium (accessibility) | A window without form fields (report view) didn't close with Escape: focus stayed on the page behind. | Such windows take focus themselves; applies to every window. |
 | 20 | Low (safety) | Upgrading to schema v3 made no backup copy (it only adds columns, but a copy costs little). | A `before-v3` backup is written once when tasks exist. |
 
 ## Known limitations / next steps

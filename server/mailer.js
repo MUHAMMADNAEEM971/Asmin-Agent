@@ -17,7 +17,8 @@ export function mailerFromEnv(env = process.env) {
   const from = env.MAIL_FROM?.trim() || `Opsly <${user}>`;
   return {
     from,
-    send: ({ to, subject, text, html }) => transport.sendMail({ from, to, subject, text, html }),
+    // attachments: in-memory only ({ filename, content: Buffer, contentType }); file and URL access stay off.
+    send: ({ to, subject, text, html, attachments }) => transport.sendMail({ from, to, subject, text, html, attachments }),
   };
 }
 

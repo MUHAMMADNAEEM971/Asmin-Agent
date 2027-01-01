@@ -133,6 +133,14 @@ Nothing to change in hPanel: keep the same environment variables, including `DB_
 - The account that did the first setup becomes **Super Admin**. Only a Super Admin can add, change, switch off or unlock other admins, so keep at least one other admin you trust, or keep your two-step backup codes safe.
 - After the update, check that `/api/version` still shows the same `data.id` (the live id is in `docs/HANDOFF.md`).
 
+## Updating to release 11 (automatic reports)
+
+Nothing to change in hPanel. The database goes to version 11 (two new tables; a `.before-v11-` copy is saved first).
+
+- Switch the reports on in **Reports → Automatic reports**. Times use the time zone of the browser of the admin who saves the schedule.
+- To also email the PDF, the `SMTP_*` settings (§3) must be set; set `APP_ORIGIN` too so the email links back to Opsly.
+- Hostinger can pause a Node app that gets no visits. The scheduler checks every 5 minutes while the app runs and once right after it starts, so a report that fell due during a pause is made when the app is next opened, and the report shows when it was made.
+
 ## Why updates now show up without clearing the cache
 
 Hostinger's web server serves `.js` and `.css` files straight from disk with "keep for 7 days", which ignores the app's own headers. So after an update, browsers kept the old code. The page now comes from the app (never cached) and loads its files from `/b/<build>/…`, a new address for every release. Old addresses still work but aren't cached.

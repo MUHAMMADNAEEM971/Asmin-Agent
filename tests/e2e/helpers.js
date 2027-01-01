@@ -27,6 +27,7 @@ export async function apiFor(page) {
     get: (u) => call('GET', u),
     post: (u, d = {}) => call('POST', u, d),
     patch: (u, d = {}) => call('PATCH', u, d),
+    put: (u, d = {}) => call('PUT', u, d),
     del: (u, d = {}) => call('DELETE', u, d),
   };
 }

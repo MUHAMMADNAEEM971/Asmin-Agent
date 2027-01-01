@@ -24,7 +24,7 @@ test.describe('Reports', () => {
     await page.getByTestId('report-period').selectOption('90');
     await expect(page.getByTestId('report-completed')).toBeVisible();
 
-    for (const [btn, ext] of [['report-csv', '.csv'], ['report-xlsx', '.xlsx']]) {
+    for (const [btn, ext] of [['report-csv', '.csv'], ['report-xlsx', '.xlsx'], ['report-pdf', '.pdf']]) {
       const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId(btn).click()]);
       expect(dl.suggestedFilename()).toMatch(new RegExp(`^opsly-report-.*90d\\${ext}$`));
     }
@@ -52,7 +52,7 @@ test.describe('Reports', () => {
   });
 
   test('NEGATIVE: bad period, format and date range are refused; the form checks dates', async ({ page }) => {
-    for (const url of ['/api/reports?days=3', '/api/reports?days=999', '/api/reports/export?format=pdf',
+    for (const url of ['/api/reports?days=3', '/api/reports?days=999', '/api/reports/export?format=docx',
       '/api/audit/export?format=json', '/api/audit/export?format=csv&from=2026-05-01&to=2026-04-01',
       '/api/audit/export?format=csv&from=yesterday', "/api/audit/export?format=csv&action=x'--"]) {
       expect((await page.request.get(url)).status(), url).toBe(400);

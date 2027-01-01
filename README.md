@@ -93,6 +93,9 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - **Vendors:** suppliers, technicians and utility companies, with contacts.
 - **Announcements:** shown on everyone's Home until they press "Got it" or the end date passes.
 
+**Automatic reports**
+- Daily, Weekly and Monthly office reports made on a schedule you choose (Reports → Automatic reports): tasks, spending, bills, office requests, equipment, stock and people in one report, saved as **PDF and Excel**. Recipients get a bell notice and see it on the dashboard; with email set up they also get the PDF by email. Make a report now for the last day, week, month or any dates.
+
 **Reports**
 - For managers and admins: completed vs created per week, overdue by person and category, median time to finish, on-time rate, time limits met and approvals waiting, for the last 7 days to 12 months. Download as CSV or Excel. Every chart can also be shown as a table.
 

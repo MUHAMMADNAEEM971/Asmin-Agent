@@ -44,7 +44,7 @@ function trapFocus(container, onEscape) {
 export function modal({ title, body, footer, onClose, dismissible = true, label }) {
   const overlay = h('div', { class: 'overlay modal-overlay' });
   const titleId = `m-${Math.random().toString(36).slice(2)}`;
-  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-modal': label || '' },
+  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-modal': label || '', tabindex: -1 },
     h('div', { class: 'modal-head' },
       h('h2', { id: titleId }, title),
       dismissible ? h('button', { class: 'btn btn-ghost btn-icon btn-sm', type: 'button', 'aria-label': 'Close', onclick: () => close() }, icon('x')) : null),
@@ -60,7 +60,8 @@ export function modal({ title, body, footer, onClose, dismissible = true, label 
   if (dismissible) overlay.addEventListener('click', () => close());
   document.body.append(overlay, box);
   release = trapFocus(box, () => dismissible && close());
-  setTimeout(() => (box.querySelector('[autofocus]') || box.querySelector('input, select, textarea, .modal-foot .btn-primary, .modal-foot button'))?.focus(), 0);
+  // Focus the first field; a window without fields takes focus itself, so Escape and Tab still work.
+  setTimeout(() => (box.querySelector('[autofocus]') || box.querySelector('input, select, textarea, .modal-foot .btn-primary, .modal-foot button') || box).focus(), 0);
   return { close, el: box };
 }
 

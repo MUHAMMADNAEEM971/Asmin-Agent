@@ -321,7 +321,7 @@ export function openDb(dbPath) {
 // Version 6 adds access_requests ("Request access" on the sign-in page).
 // Version 7 adds sessions.remember ("Keep me signed in").
 // Version 8 adds employees (profiles, checklists, documents) and IT assets (assignments, repairs).
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 function migrate(db, dbPath) {
   const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name);
   const version = db.prepare('PRAGMA user_version').get().user_version;
@@ -372,6 +372,8 @@ function migrate(db, dbPath) {
   }
   // Version 10: office tools (requests, supplies, bills, vendors, announcements). New tables only.
   db.exec(OFFICE);
+  // Version 11: automatic reports (schedules and saved report snapshots). New tables only.
+  db.exec(AUTO_REPORTS);
   db.exec(TASK_INDEXES);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
@@ -517,6 +519,43 @@ const OFFICE = `
     read_at         INTEGER NOT NULL,
     PRIMARY KEY (announcement_id, user_id)
   );
+`;
+
+const AUTO_REPORTS = `
+  CREATE TABLE IF NOT EXISTS report_schedules (
+    kind        TEXT PRIMARY KEY CHECK (kind IN ('daily','weekly','monthly')),
+    enabled     INTEGER NOT NULL DEFAULT 0,
+    hour        INTEGER NOT NULL DEFAULT 8 CHECK (hour BETWEEN 0 AND 23),
+    weekday     INTEGER NOT NULL DEFAULT 1 CHECK (weekday BETWEEN 1 AND 7),
+    monthday    INTEGER NOT NULL DEFAULT 1 CHECK (monthday BETWEEN 1 AND 28),
+    timezone    TEXT NOT NULL DEFAULT 'UTC',
+    recipients  TEXT NOT NULL DEFAULT 'admins' CHECK (recipients IN ('admins','admins_managers')),
+    email       INTEGER NOT NULL DEFAULT 0,
+    version     INTEGER NOT NULL DEFAULT 1,
+    updated_by  INTEGER REFERENCES users(id),
+    updated_at  INTEGER
+  );
+  -- A report is a snapshot of the numbers when it was made; PDF and Excel are drawn from it.
+  CREATE TABLE IF NOT EXISTS report_runs (
+    id           INTEGER PRIMARY KEY,
+    kind         TEXT NOT NULL CHECK (kind IN ('daily','weekly','monthly','custom')),
+    trigger      TEXT NOT NULL CHECK (trigger IN ('schedule','manual')),
+    period_from  TEXT NOT NULL,
+    period_to    TEXT NOT NULL,
+    timezone     TEXT NOT NULL,
+    snapshot     TEXT NOT NULL,
+    created_by   INTEGER REFERENCES users(id),
+    created_at   INTEGER NOT NULL,
+    deleted_at   INTEGER,
+    deleted_by   INTEGER
+  );
+  -- A scheduled period is made once, even after restarts or with two servers running.
+  CREATE UNIQUE INDEX IF NOT EXISTS uq_report_runs_scheduled ON report_runs(kind, period_from) WHERE trigger = 'schedule';
+  CREATE INDEX IF NOT EXISTS idx_report_runs_created ON report_runs(created_at);
+  CREATE TRIGGER IF NOT EXISTS report_runs_fixed BEFORE UPDATE OF kind, trigger, period_from, period_to, timezone, snapshot, created_at ON report_runs
+    BEGIN SELECT RAISE(ABORT, 'a saved report cannot be changed'); END;
+  CREATE TRIGGER IF NOT EXISTS report_runs_no_delete BEFORE DELETE ON report_runs
+    BEGIN SELECT RAISE(ABORT, 'saved reports are only hidden, never deleted'); END;
 `;
 
 export const EMPLOYEE_STATUSES = ['active', 'probation', 'on_leave', 'resigned', 'terminated'];

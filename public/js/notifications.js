@@ -61,7 +61,7 @@ export function notificationBell({ openTask }) {
       h('div', { class: 'notif-group' }, h('div', { class: 'label' }, 'Activity'),
         data.items.length ? data.items.map((n) => h('button', {
           class: `notif${n.read_at ? '' : ' unread'}`, type: 'button',
-          onclick: async () => { s.close(); if (!n.read_at) post('/notifications/read', { ids: [n.id] }).then(refresh).catch(() => {}); if (n.task_id) openTask(n.task_id); else if (n.kind === 'access_request') location.hash = '#/users'; else if (n.kind === 'office_request') location.hash = '#/office'; else if (n.kind === 'announcement') location.hash = '#/home'; },
+          onclick: async () => { s.close(); if (!n.read_at) post('/notifications/read', { ids: [n.id] }).then(refresh).catch(() => {}); if (n.task_id) openTask(n.task_id); else if (n.kind === 'access_request') location.hash = '#/users'; else if (n.kind === 'office_request') location.hash = '#/office'; else if (n.kind === 'announcement') location.hash = '#/home'; else if (n.kind === 'report') { store.set('reportsTab', 'auto'); location.hash = '#/reports'; } },
         }, h('span', { class: 'notif-icon' }, icon(KIND_ICON[n.kind] ?? 'bell')),
         h('span', { class: 'notif-body' }, h('span', {}, n.message), h('span', { class: 'muted small' }, timeAgo(n.created_at)))))
           : h('p', { class: 'muted small' }, 'Nothing yet. You will see it here when someone assigns you a task, comments, or mentions you with @name.')));

@@ -35,4 +35,5 @@ export async function api(path, { method = 'GET', body, quiet401 = false } = {})
 export const get = (p, o) => api(p, o);
 export const post = (p, body = {}) => api(p, { method: 'POST', body });
 export const patch = (p, body = {}) => api(p, { method: 'PATCH', body });
+export const put = (p, body = {}) => api(p, { method: 'PUT', body });
 export const del = (p, body = {}) => api(p, { method: 'DELETE', body });

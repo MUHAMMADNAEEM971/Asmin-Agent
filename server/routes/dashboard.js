@@ -129,7 +129,9 @@ export function buildDashboard(db, { user, today, now }) {
     openRequests: one("SELECT COUNT(*) n FROM office_requests WHERE deleted_at IS NULL AND status IN ('open','in_progress','waiting')"),
     lowStock,
   };
-  return { today, tasks, employees, assets, expenses, attention, upcoming, activity, office };
+  // Latest automatic reports (the dashboard card links to them).
+  const reports = db.prepare('SELECT id, kind, period_from AS "from", period_to AS "to", created_at FROM report_runs WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 3').all();
+  return { today, tasks, employees, assets, expenses, attention, upcoming, activity, office, reports };
 }
 
 export function mountDashboard(app, { db, wrap, requireAuth, requireRole, now }) {

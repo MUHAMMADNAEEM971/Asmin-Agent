@@ -117,9 +117,23 @@ export default {
           })) : null,
           d.expenses ? card('dash-categories', 'Spent this month by category', hbarChart({ rows: d.expenses.byCategory, value: (r) => r.amount, label: (r) => cats[r.category] ?? r.category, format: fmtMoney, caption: 'Money spent this month by category', valueName: 'Spent' })) : null,
           upcoming,
+          reportsCard(d.reports ?? [], ctx),
           activity,
           d.employees.byDepartment.length ? card('dash-departments', 'Staff by department', hbarChart({ rows: d.employees.byDepartment, value: (r) => r.n, label: (r) => r.name, caption: 'Current staff by department', valueName: 'People' })) : null));
     }
     await load();
   },
 };
+
+// Latest automatic reports: open the Reports page or download the PDF straight away.
+const KIND_NAME = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', custom: 'Custom' };
+const fmtD = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+function reportsCard(runs, ctx) {
+  const open = () => { store.set('reportsTab', 'auto'); ctx.navigate('/reports'); };
+  return h('section', { class: 'card card-pad report-card', 'data-testid': 'dash-reports' }, h('h2', {}, 'Latest reports'),
+    runs.length ? h('ul', { class: 'dash-list' }, runs.map((r) => h('li', {},
+      h('button', { class: 'link-like grow', type: 'button', onclick: open },
+        `${KIND_NAME[r.kind]} · ${r.kind === 'monthly' ? new Date(`${r.from}T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : r.from === r.to ? fmtD(r.from) : `${fmtD(r.from)} – ${fmtD(r.to)}`}`),
+      h('a', { class: 'btn btn-sm btn-ghost', href: `/api/auto-reports/${r.id}/download?format=pdf`, download: '', 'aria-label': 'Download PDF' }, icon('download'), 'PDF'))))
+      : h('p', { class: 'muted small' }, 'No reports yet. ', h('button', { class: 'link-like', type: 'button', onclick: open }, 'Switch on daily, weekly or monthly reports'), '.'));
+}

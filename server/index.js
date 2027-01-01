@@ -27,7 +27,7 @@ if (persistent) {
 }
 const mailer = mailerFromEnv();
 console.log(mailer ? `Password reset email: on (sending as ${mailer.from})` : 'Password reset email: off (set SMTP_HOST, SMTP_USER, SMTP_PASS to turn it on)');
-const { app, db } = createApp({
+const { app, db, autoReports } = createApp({
   mailer,
   dbPath,
   loginRateLimit: Number(process.env.LOGIN_RATE_LIMIT) || 20,
@@ -37,6 +37,12 @@ const { app, db } = createApp({
 });
 const starts = recordBoot(db);
 const backups = startDailyBackups(db, dbPath);
+// Automatic reports: check every 5 minutes, and once shortly after start so a report that fell due
+// while the app was stopped (hosts pause idle apps) is made as soon as it is back.
+const reportTick = () => { try { autoReports.tick(); } catch (err) { console.error('Report scheduler:', err); } };
+const reportTimer = setInterval(reportTick, 5 * 60 * 1000);
+reportTimer.unref();
+setTimeout(reportTick, 15 * 1000).unref();
 console.log(`Opsly data: start number ${starts} for this database${starts === 1 ? ' (new or replaced database)' : ''}`);
 
 const onListen = () => console.log(`Opsly running on ${typeof port === 'number' ? `http://${host}:${port}` : port}`);
@@ -47,6 +53,7 @@ function shutdown(signal) {
   console.log(`${signal} received, shutting down...`);
   server.close(() => {
     backups.stop();
+    clearInterval(reportTimer);
     try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); db.close(); } catch { /* already closed */ }
     process.exit(0);
   });

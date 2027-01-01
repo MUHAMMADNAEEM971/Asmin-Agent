@@ -1,5 +1,7 @@
 # Opsly: audit, fixes and improvements (final report)
 
+> **Update (release 11):** automatic Daily, Weekly and Monthly admin reports are now built: schedule, bell and dashboard notices, PDF and Excel, optional email. See `docs/HANDOFF.md` and `docs/QA-REPORT.md`. Tests: unit 101/101, end-to-end 1011 passed, 0 failed.
+
 **Date:** 2027-01-01 · **Live:** https://hardy-yellow-otter-16.hostingersite.com (build `bec901add446`) · **Code:** `MUHAMMADNAEEM971/Asmin-Agent`, branch `claude/admin-task-manager-prd`, deployed to `MUHAMMADNAEEM971/admin-app` `main`.
 
 This closes the full audit request. Every item was built into the real app: no mock-ups, and no sample data was added to your live database. Each part was tested before it was deployed.

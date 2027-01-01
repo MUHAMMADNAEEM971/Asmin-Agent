@@ -1,6 +1,7 @@
 // Reports for managers and admins, plus audit log export for admins.
 import { HttpError, csvCell, slaInfo } from '../tasks.js';
 import { writeXlsx } from '../xlsx.js';
+import { tablePdf } from '../tablePdf.js';
 
 const DAY = 86400000;
 const median = (xs) => {
@@ -105,7 +106,7 @@ export function mountReports(app, { db, audit, wrap, awrap, requireAuth, require
 
   app.get('/api/reports/export', requireAuth, requireRole('admin', 'manager'), awrap(async (req, res) => {
     const format = req.query.format;
-    if (!['csv', 'xlsx'].includes(format)) throw new HttpError(400, 'Choose CSV or Excel.');
+    if (!['csv', 'xlsx', 'pdf'].includes(format)) throw new HttpError(400, 'Choose CSV, Excel or PDF.');
     const r = buildReport(db, { days: daysOf(req.query), today: todayOf(req.query) });
     const header = ['Section', 'Name', 'Open', 'Overdue', `Done (last ${r.days} days)`, 'Median hours to finish'];
     const rows = [
@@ -125,6 +126,12 @@ export function mountReports(app, { db, audit, wrap, awrap, requireAuth, require
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${name}.csv"`);
       return res.send(`\uFEFF${[header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`);
+    }
+    if (format === 'pdf') {
+      const cols = header.map((h, i) => ({ h, w: [0.14, 0.3, 0.1, 0.1, 0.16, 0.2][i], align: i >= 2 ? 'right' : 'left' }));
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${name}.pdf"`);
+      return res.send(await tablePdf({ title: `Task report · last ${r.days} days`, subtitle: `to ${r.today}`, sections: [{ columns: cols, rows }] }));
     }
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${name}.xlsx"`);

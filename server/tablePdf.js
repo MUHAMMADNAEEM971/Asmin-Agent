@@ -17,7 +17,7 @@ const MUTED = '#5b6077';
  * @param {Array<{heading?:string, columns:Array<{h:string,w:number,align?:string}>, rows:Array<Array<string|number>>, empty?:string}>} p.sections
  *        column widths are fractions of the page width and should add up to 1.
  */
-export function tablePdf({ title, subtitle = '', sections }) {
+export function tablePdf({ title, subtitle = '', sections, madeAt = new Date() }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, bufferPages: true, info: { Title: `Opsly · ${title}`, Creator: 'Opsly' } });
     const chunks = [];
@@ -34,7 +34,7 @@ export function tablePdf({ title, subtitle = '', sections }) {
     doc.fill('#ffffff').font('bold').fontSize(18).text('Opsly', left, 16, { lineBreak: false });
     const brandW = doc.widthOfString('Opsly');
     doc.font('body').fontSize(13).text(title, left + brandW + 14, 21, { lineBreak: false });
-    doc.fontSize(9).text(`${subtitle ? `${subtitle} · ` : ''}made ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, left, 42);
+    doc.fontSize(9).text(`${subtitle ? `${subtitle} · ` : ''}made ${madeAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`, left, 42);
     let y = 80;
 
     for (const sec of sections) {
