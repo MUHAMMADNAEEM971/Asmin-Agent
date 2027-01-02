@@ -21,7 +21,7 @@ test.describe('Automatic reports (admin)', () => {
     await expect(page.getByTestId('sched-daily-next')).toHaveText('Off');
     await page.getByTestId('sched-daily-on').check();
     await expect(page.getByTestId('sched-daily-next')).toContainText('Next:');
-    const row = page.getByTestId('run-row').filter({ hasText: 'Daily report' }).first();
+    const row = page.getByTestId('run-row').filter({ hasText: 'Daily report' }).filter({ hasText: 'Automatic' }).first(); // other screen sizes may add manual ones at the same time
     await expect(row).toContainText('Automatic');
     const pdf = await page.request.get(await row.getByTestId('run-pdf').getAttribute('href'));
     expect(pdf.headers()['content-type']).toContain('application/pdf');

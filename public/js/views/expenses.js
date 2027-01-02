@@ -126,7 +126,8 @@ export default {
       fundSel.value = String(f.fund);
     }
     function fillPeriodSelect(months) {
-      const set = new Set([thisMonth, ...months]);
+      // A month picked in the monthly balances table may have no entries: keep it in the list.
+      const set = new Set([thisMonth, ...months, ...(f.period.startsWith('month:') ? [f.period.slice(6)] : [])]);
       const opts = [...set].sort().reverse().map((m) => h('option', { value: `month:${m}` }, m === thisMonth ? `This month (${fmtMonth(m)})` : fmtMonth(m)));
       const years = [...new Set([...set].map((m) => m.slice(0, 4)))].sort().reverse();
       periodSel.replaceChildren(h('optgroup', { label: 'Month' }, ...opts),
@@ -172,9 +173,10 @@ export default {
       body.append(...[
         h('div', { class: 'grid-stats xp-tiles' },
           tile('Balance now', fmtMoney(balanceNow), f.fund === 'all' ? `${selectedFunds.length} fund${selectedFunds.length === 1 ? '' : 's'}` : selectedFunds[0]?.name, balanceNow < 0 ? 'attention' : 'brand', balanceNow < 0 ? 'Overspent: more was paid out than came in.' : null),
-          tile('Spent', fmtMoney(t.spent), periodName),
+          f.period === 'all' ? null : tile('Opening balance', fmtMoney(t.openingBalance), `start of ${isYear ? 'the year' : fmtMonth(f.period.slice(6))}`, t.openingBalance < 0 ? 'attention' : ''),
           tile('Received', fmtMoney(t.received), periodName),
-          tile('Entries', String(t.count), f.period === 'all' ? 'all time' : `balance at ${isYear ? 'year' : 'month'} end ${fmtMoney(t.closingBalance)}`)),
+          tile('Spent', fmtMoney(t.spent), `${periodName} · ${t.count} entr${t.count === 1 ? 'y' : 'ies'}`),
+          f.period === 'all' ? null : tile('Closing balance', fmtMoney(t.closingBalance), `end of ${isYear ? 'the year' : fmtMonth(f.period.slice(6))}`, t.closingBalance < 0 ? 'attention' : '')),
         f.fund === 'all' && r.funds.length > 1 ? h('div', { class: 'xp-funds', 'data-testid': 'xp-funds' }, r.funds.map((x) => h('button', {
           class: `card xp-fund ${x.balance < 0 ? 'negative' : ''}`, type: 'button', 'aria-label': `${x.name}: balance ${fmtMoney(x.balance)}. Show only this fund`,
           onclick: () => { f.fund = String(x.id); store.set('xpFund', f.fund); load(); },
@@ -187,6 +189,7 @@ export default {
               items: isYear ? r.periodMonths : r.byMonth, series: [{ key: 'spent', label: 'Spent' }, { key: 'received', label: 'Received' }],
               xLabel: (m) => fmtMonthShort(m.month), title: (m) => fmtMonth(m.month), format: fmtMoney, tick: fmtCompact, caption: 'Money spent and received per month', firstColumn: 'Month',
             }) : h('p', { class: 'muted small' }, 'Nothing yet.'))),
+        r.statement?.length ? statementTable(r.statement, periodName) : null,
         r.byYear?.length ? yearTable(r.byYear) : null,
         entryList(r)].filter(Boolean));
     }
@@ -200,6 +203,27 @@ export default {
             h('td', {}, h('button', { class: 'link-like', type: 'button', onclick: () => { f.period = `year:${y.year}`; store.set('xpPeriod', f.period); load(); } }, y.year)),
             h('td', { class: 'num-cell' }, fmtMoney(y.spent)), h('td', { class: 'num-cell' }, fmtMoney(y.received)),
             h('td', { class: 'num-cell' }, fmtMoney(y.received - y.spent)), h('td', { class: 'num-cell' }, String(y.count))))))));
+    }
+
+    // Monthly balances: opening, money in, money out and closing for each month (newest first).
+    // Each month's opening is the previous month's closing. Choosing a month opens it.
+    let statementAll = false;
+    function statementTable(rows, periodName) {
+      const newest = rows.slice().reverse();
+      const shown = statementAll ? newest : newest.slice(0, 12);
+      const money = (v) => h('td', { class: `num-cell ${v < 0 ? 'xp-negative' : ''}` }, fmtMoney(v));
+      const section = h('section', { class: 'card card-pad', 'data-testid': 'xp-statement' },
+        h('h2', {}, f.period === 'all' ? 'Monthly balances' : `Monthly balances · ${periodName}`),
+        h('p', { class: 'muted small' }, 'Opening balance is the cash at the start of the month (last month\'s closing balance). Closing balance = opening + received − spent.'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'table report-table' },
+          h('thead', {}, h('tr', {}, ['Month', 'Opening balance', 'Received', 'Spent', 'Closing balance'].map((c, i) => h('th', { scope: 'col', class: i ? 'num-cell' : '' }, c)))),
+          h('tbody', {}, shown.map((m) => h('tr', { 'data-month': m.month },
+            h('td', {}, h('button', { class: 'link-like', type: 'button', onclick: () => { f.period = `month:${m.month}`; store.set('xpPeriod', f.period); load(); } }, fmtMonth(m.month))),
+            money(m.opening), h('td', { class: 'num-cell' }, fmtMoney(m.received)), h('td', { class: 'num-cell' }, fmtMoney(m.spent)), h('td', { class: 'num-cell' }, h('b', {}, fmtMoney(m.closing)))))))));
+      if (newest.length > 12 && !statementAll) {
+        section.append(h('button', { class: 'btn btn-sm btn-outline', type: 'button', onclick: () => { statementAll = true; section.replaceWith(statementTable(rows, periodName)); } }, `Show all ${newest.length} months`));
+      }
+      return section;
     }
 
     function tile(label, value, sub, cls = '', note = null) {

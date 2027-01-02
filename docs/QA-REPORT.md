@@ -216,6 +216,10 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 16: monthly opening and closing balances (`finance-extras.spec.js`, `tests/unit/expense-balances.test.js`)
+- ✅ Nov: opening 0, +5,000, −1,000, closing 4,000 → Dec (no entries) 4,000 → 4,000 → Jan opening 4,000. Tiles show the chosen month's opening and closing; a whole year lists its months; clicking a month opens it with the same figures. Excel export has a "Monthly balances" sheet with the same numbers.
+- ⛔ An overspent month shows a minus closing balance, flagged; removed entries and other funds never count; no entries → no table; All time hides the opening/closing tiles; no future months; From after To refused.
+
 ### Release 15: CEO (view only), new logins, access-request notices (`ceo-and-logins.spec.js`, `tests/unit/ceo-logins-requests.test.js`)
 - ✅ Admin adds a CEO in People; the sign-in message (link, email, password) is ready to copy; the CEO signs in on another device with a pasted password (trailing space), lands on the Dashboard with a "View only" note, no add buttons, and opens Dashboard, Assets, Employees and Reports. API: the CEO reads tasks, dashboard, assets, employees, expenses and supplies; own password change and mark-as-read work. Admin can switch CEO ↔ manager (signs them out).
 - ⛔ The CEO cannot complete, create, edit or delete tasks, add assets or expenses, or add people, even calling the API directly (403, audited); the task is unchanged; admin pages stay closed; role "ceo" is invalid.

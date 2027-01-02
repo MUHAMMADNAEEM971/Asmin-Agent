@@ -56,6 +56,44 @@ test.describe('Bills and expenses extras (admin)', () => {
     const years = page.getByTestId('xp-years');
     await expect(years.locator('tr[data-year="2024"]')).toContainText('2,000');
   });
+  test('Expenses: each month shows opening and closing balance; a month with no entries carries the balance over', async ({ page }) => {
+    const api = await apiFor(page);
+    const fund = (await api.post('/expense-funds', { name: `Balance fund ${uid()}` })).body.fund;
+    await api.post('/expenses', { fund_id: fund.id, kind: 'received', date: '2023-03-01', details: 'Cash in', amount: 5000 });
+    await api.post('/expenses', { fund_id: fund.id, kind: 'expense', date: '2023-03-04', details: 'Tea', amount: 1000, category: 'kitchen' });
+    await api.post('/expenses', { fund_id: fund.id, kind: 'expense', date: '2023-05-09', details: 'Paper', amount: 500, category: 'other' });
+    await page.goto('/#/expenses');
+    await page.getByTestId('xp-fund').selectOption(String(fund.id));
+    await page.getByTestId('xp-period').selectOption('month:2023-05');
+    await expect(page.getByTestId('xp-opening-balance').locator('.num')).toContainText('4,000');
+    await expect(page.getByTestId('xp-closing-balance').locator('.num')).toContainText('3,500');
+    await page.getByTestId('xp-period').selectOption('year:2023');
+    const st = page.getByTestId('xp-statement');
+    await expect(st.locator('tr[data-month]')).toHaveCount(10); // March to December: the balance carries on after the last entry
+    await expect(st.locator('tr[data-month="2023-12"]')).toContainText('3,500');
+    await expect(st.locator('tr[data-month="2023-04"]')).toContainText(/4,000.*0.*0.*4,000/);
+    await st.locator('tr[data-month="2023-04"]').getByRole('button').click();
+    await expect(page.getByTestId('xp-period')).toHaveValue('month:2023-04');
+    await expect(page.getByTestId('xp-opening-balance').locator('.num')).toContainText('4,000');
+    await expect(page.getByTestId('xp-closing-balance').locator('.num')).toContainText('4,000');
+  });
+
+  test('NEGATIVE: an overspent month shows a minus closing balance, flagged; All time shows no opening/closing tiles', async ({ page }) => {
+    const api = await apiFor(page);
+    const fund = (await api.post('/expense-funds', { name: `Over fund ${uid()}` })).body.fund;
+    await api.post('/expenses', { fund_id: fund.id, kind: 'received', date: '2023-07-01', details: 'Cash in', amount: 1000 });
+    await api.post('/expenses', { fund_id: fund.id, kind: 'expense', date: '2023-07-02', details: 'Repair', amount: 1500, category: 'other' });
+    await page.goto('/#/expenses');
+    await page.getByTestId('xp-fund').selectOption(String(fund.id));
+    await page.getByTestId('xp-period').selectOption('month:2023-07');
+    const closing = page.getByTestId('xp-closing-balance');
+    await expect(closing.locator('.num')).toContainText('−');
+    await expect(closing).toHaveClass(/attention/);
+    await page.getByTestId('xp-period').selectOption('all');
+    await expect(page.getByTestId('xp-opening-balance')).toHaveCount(0);
+    await expect(page.getByTestId('xp-statement').locator('tr[data-month="2023-07"] .xp-negative')).toHaveCount(0); // opening of the only month is 0
+    await expect(page.getByTestId('xp-statement').locator('tr[data-month="2023-07"]')).toContainText('−');
+  });
 });
 
 test.describe('Backup with files', () => {

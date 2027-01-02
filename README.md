@@ -93,6 +93,9 @@ Settings (environment variables): `PORT` (default 3000), `HOST` (default 127.0.0
 - **Vendors:** suppliers, technicians and utility companies, with contacts.
 - **Announcements:** shown on everyone's Home until they press "Got it" or the end date passes.
 
+**Expenses: monthly balances**
+- Every month shows its opening balance (last month's closing), money received, money spent and closing balance, on screen and in the Excel export.
+
 **Roles**
 - Super Admin, Admin, Manager, Employee, and **CEO (view only)**: sees everything a manager sees, cannot change anything (the server refuses every change).
 

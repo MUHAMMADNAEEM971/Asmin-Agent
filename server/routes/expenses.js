@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { HttpError, csvCell, isValidDate } from '../tasks.js';
-import { readXlsxSheets, writeXlsx } from '../xlsx.js';
+import { readXlsxSheets, writeXlsx, writeXlsxBook } from '../xlsx.js';
 import { expensesPdf } from '../expensePdf.js';
 import { parseCsv } from '../importer.js';
 import { isOle, readXlsSheets, readOdsSheets, readHtml, decodeText, looksLikeText } from '../importFormats.js';
@@ -159,6 +159,42 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
 
   // List with filters. Balances are always worked out over the whole fund, then filtered,
   // so the "balance" column is right whatever filter is on.
+  /**
+   * Month-by-month statement (amounts in paisa): every month from the first entry to the last, with no
+   * gaps, so each month's opening balance is the previous month's closing balance.
+   * Only the months inside from..to are returned.
+   */
+  function monthStatement(all, from, to) {
+    if (!all.length) return [];
+    const totals = {};
+    for (const e of all) {
+      const m = e.date.slice(0, 7);
+      totals[m] ??= { received: 0, spent: 0, count: 0 };
+      totals[m][e.kind === 'expense' ? 'spent' : 'received'] += e.amount;
+      totals[m].count += 1;
+    }
+    const first = all[0].date.slice(0, 7);
+    const lastData = all.at(-1).date.slice(0, 7);
+    // A chosen period runs on past the last entry (the balance carries over), but never into the future.
+    const thisMonth = new Date().toISOString().slice(0, 7);
+    const end = to ? (to.slice(0, 7) < thisMonth ? to.slice(0, 7) : thisMonth) : lastData;
+    const last = end > lastData ? end : lastData;
+    const out = [];
+    let balance = 0;
+    for (let [y, mo] = first.split('-').map(Number); ; mo += 1) {
+      if (mo > 12) { mo = 1; y += 1; }
+      const m = `${y}-${String(mo).padStart(2, '0')}`;
+      if (m > last) break;
+      const t = totals[m] ?? { received: 0, spent: 0, count: 0 };
+      const row = { month: m, opening: balance, received: t.received, spent: t.spent, closing: balance + t.received - t.spent, count: t.count };
+      balance = row.closing;
+      if ((!from || m >= from.slice(0, 7)) && (!to || m <= to.slice(0, 7))) out.push(row);
+      if (out.length > 600) break;
+    }
+    return out;
+  }
+  const statementOut = (rows) => rows.map((r) => ({ ...r, opening: r.opening / 100, received: r.received / 100, spent: r.spent / 100, closing: r.closing / 100 }));
+
   app.get('/api/expenses', ...viewers, wrap((req, res) => {
     const q = req.query;
     const fundIds = fundIdsOf(q);
@@ -219,6 +255,7 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
       byYear: Object.values(years).sort((a, b) => b.year.localeCompare(a.year)).map((y) => ({ ...y, spent: y.spent / 100, received: y.received / 100 })),
       periodMonths: Object.values(inMonths).sort((a, b) => a.month.localeCompare(b.month)).map((m) => ({ ...m, spent: m.spent / 100, received: m.received / 100 })),
       months: [...new Set(all.map((e) => e.date.slice(0, 7)))].sort().reverse(),
+      statement: statementOut(monthStatement(all, from, to)),
       funds: funds(),
     });
   }));
@@ -519,6 +556,12 @@ export function mountExpenses(app, { db, dir, audit, wrap, awrap, requireAuth, r
     }
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${name}.xlsx"`);
-    res.send(await writeXlsx({ sheetName: 'Expenses', header, rows: data, widths: [12, 18, 10, 44, 22, 10, 12, 12, 12, 18, 12, 30, 16] }));
+    // Second sheet: opening and closing balance for every month of the export.
+    const monthLabel = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const statement = statementOut(monthStatement(all, from, to)).map((r) => [monthLabel(r.month), r.opening, r.received, r.spent, r.closing, r.count]);
+    res.send(await writeXlsxBook({ title: 'Expenses', sheets: [
+      { name: 'Expenses', header, rows: data, widths: [12, 18, 10, 44, 22, 10, 12, 12, 12, 18, 12, 30, 16] },
+      { name: 'Monthly balances', header: ['Month', 'Opening balance', 'Received', 'Spent', 'Closing balance', 'Entries'], rows: statement, widths: [18, 16, 14, 14, 16, 10] },
+    ] }));
   }));
 }
