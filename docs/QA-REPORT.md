@@ -216,6 +216,11 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 21: Remove everything, including accounts (`clear-data.test.js`, `clear-data.spec.js`)
+- ✅ Full reset empties users, sessions, data, options and the audit log; data id kept; backup saved; audit log starts with `system.factory_reset` and is append-only again; the old session gets 401; setup with the code (any case, spaces instead of dashes) works, then the status says no setup is needed.
+- ✅ Settings window: the tick shows the warning and turns the button into "Delete everything"; after the reset the code stays on screen until "Go to setup". The setup screen shows and sends the code.
+- ⛔ Wrong password → nothing removed; setup with no code or a wrong code → 403 and no account; the code works once only (then 409); a normal new install has no code field and needs no code.
+
 ### Release 20: Start fresh (`tests/unit/clear-data.test.js`, `clear-data.spec.js`)
 - ✅ Super Admin clears tasks, expenses, employees, assets and office data with its history; both accounts still sign in; audit log grows (with `system.data_cleared`); history tables are append-only again afterwards; the `.before-clear-` backup holds the old tasks.
 - ✅ Settings card and window say what goes and what stays; Cancel closes it.

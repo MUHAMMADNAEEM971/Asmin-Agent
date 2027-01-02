@@ -166,7 +166,7 @@ function showLogin() {
 }
 
 on('session-expired', () => {
-  if (!shell) return;
+  if (!shell || state.factoryReset) return; // the setup code is on screen; "Go to setup" reloads
   toast('Your session has ended. Please sign in again. Unsaved task edits are kept on this device.', { type: 'error', duration: 9000 });
   showLogin();
 });
@@ -210,10 +210,10 @@ async function boot() {
   const resetMatch = location.hash.match(/^#\/reset\?(?:.*&)?token=([A-Za-z0-9_-]{20,100})/);
   if (resetMatch) { showReset(resetMatch[1]); return; }
   try {
-    const { needsSetup } = await get('/setup/status');
+    const { needsSetup, needsCode } = await get('/setup/status');
     if (needsSetup) {
       document.title = 'Set up · Opsly';
-      renderSetup(root, { onSuccess: (res) => startApp(res).catch(toastError) });
+      renderSetup(root, { needsCode, onSuccess: (res) => startApp(res).catch(toastError) });
       return;
     }
     try {

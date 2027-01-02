@@ -239,7 +239,8 @@ export function renderForced2fa(root, { user, onDone, onSignOut }) {
   root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, card)));
 }
 
-export function renderSetup(root, { onSuccess }) {
+export function renderSetup(root, { onSuccess, needsCode = false }) {
+  const code = needsCode ? h('input', { class: 'input', name: 'setup_code', id: 'f-setup-code', autocomplete: 'off', required: true, maxlength: 40, placeholder: 'e.g. kf7m-29xq-pt4h', 'data-testid': 'setup-code' }) : null;
   const name = h('input', { class: 'input', name: 'name', id: 'f-name', autocomplete: 'name', required: true, autofocus: true, maxlength: 80 });
   const email = h('input', { class: 'input', type: 'email', name: 'email', id: 'f-email', autocomplete: 'username', required: true, maxlength: 120 });
   const pw = passwordInput('password', 'new-password', 'Create a password');
@@ -255,7 +256,7 @@ export function renderSetup(root, { onSuccess }) {
   const rules = passwordRules(pw.input, () => email.value);
   email.addEventListener('input', rules.update);
   pw.el.append(meter, meterText, rules.el);
-  const inputs = { name, email, password: pw.input };
+  const inputs = { name, email, password: pw.input, ...(code ? { setup_code: code } : {}) };
   const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Create admin account');
   const form = h('form', {
     class: 'auth-card', novalidate: true,
@@ -264,7 +265,7 @@ export function renderSetup(root, { onSuccess }) {
       Object.values(inputs).forEach((i) => setFieldError(i, null));
       btn.disabled = true;
       try {
-        const res = await post('/setup', { name: name.value, email: email.value, password: pw.input.value });
+        const res = await post('/setup', { name: name.value, email: email.value, password: pw.input.value, ...(code ? { setup_code: code.value } : {}) });
         onSuccess(res);
       } catch (err) {
         btn.disabled = false;
@@ -275,6 +276,8 @@ export function renderSetup(root, { onSuccess }) {
     },
   },
   h('div', {}, h('h1', {}, 'Set up Opsly'), h('p', { class: 'sub' }, 'Create the first admin account for your company.')),
+  code ? h('div', { class: 'field' }, h('label', { for: 'f-setup-code' }, 'Setup code'), code,
+    h('div', { class: 'field-hint' }, 'The data was reset. Enter the code that was shown to the person who reset it.')) : null,
   h('div', { class: 'field' }, h('label', { for: 'f-name' }, 'Your name'), name),
   h('div', { class: 'field' }, h('label', { for: 'f-email' }, 'Work email'), email),
   pw.el,
@@ -283,5 +286,5 @@ export function renderSetup(root, { onSuccess }) {
     h('span', { class: 'muted' }, 'Already have an account?'),
     h('button', { class: 'btn btn-outline btn-block', type: 'button', 'data-testid': 'setup-signin-link', onclick: () => renderLogin(root, { onSuccess, noAccounts: true, email: email.value }) }, 'Sign in')));
   root.replaceChildren(h('div', { class: 'auth-wrap' }, brandSide(), h('main', { class: 'auth-main' }, form)));
-  name.focus();
+  (code ?? name).focus();
 }

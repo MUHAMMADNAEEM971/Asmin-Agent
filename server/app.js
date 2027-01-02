@@ -24,7 +24,7 @@ import { expenseAccess, EXPENSE_ACCESS } from './access.js';
 import { mountPasswordReset } from './routes/passwordReset.js';
 import { mountAccessRequests } from './routes/accessRequests.js';
 import { mountSystem } from './routes/system.js';
-import { mountClearData } from './routes/clearData.js';
+import { mountClearData, hashSetupCode } from './routes/clearData.js';
 import { mountEmployees } from './routes/employees.js';
 import { mountAssets } from './routes/assets.js';
 import { mountDashboard } from './routes/dashboard.js';
@@ -213,7 +213,8 @@ export function createApp({
 
   app.get('/api/setup/status', wrap((req, res) => {
     const n = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
-    res.json({ needsSetup: n === 0 });
+    const needsCode = n === 0 && Boolean(db.prepare("SELECT 1 FROM settings WHERE key = 'setup_code_hash'").get());
+    res.json({ needsSetup: n === 0, ...(needsCode ? { needsCode } : {}) });
   }));
 
   function validateUserInput({ name, email, password, role }, { requirePassword = true } = {}) {
@@ -233,6 +234,13 @@ export function createApp({
     const { name, email } = validateUserInput(req.body ?? {});
     const user = tx(db, () => {
       if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) throw new HttpError(409, 'Setup is already complete. Please sign in.');
+      // After a factory reset the first account needs the one-time code shown to whoever reset it.
+      const want = db.prepare("SELECT value FROM settings WHERE key = 'setup_code_hash'").get()?.value;
+      if (want) {
+        const got = hashSetupCode(req.body?.setup_code ?? '');
+        if (!crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) throw new HttpError(403, 'That setup code is not right. It was shown when the data was reset.', { field: 'setup_code' });
+        db.prepare("DELETE FROM settings WHERE key = 'setup_code_hash'").run();
+      }
       const r = db.prepare('INSERT INTO users (email, name, password_hash, role, created_at, super_admin) VALUES (?,?,?,?,?,1)')
         .run(email, name, hashPassword(req.body.password), 'admin', now());
       return db.prepare('SELECT * FROM users WHERE id = ?').get(Number(r.lastInsertRowid));

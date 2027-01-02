@@ -99,3 +99,58 @@ test('NEGATIVE: a wrong password, a normal admin and a member cannot clear anyth
     assert.ok(count(s.db, 'employees') > 0);
   } finally { await s.close(); }
 });
+
+test('Remove everything: every account, the data and the audit log go; the setup screen then needs the one-time code', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-reset-'));
+  const s = server(path.join(dir, 'asmin.db'));
+  try {
+    s.db.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('data_id', 'abc123', NULL, 0)").run();
+    const boss = s.client();
+    await boss.post('/api/setup', { name: 'Ann Admin', email: 'boss@x.io', password: PW });
+    await boss.post('/api/users', { name: 'Mo Member', email: 'mo@x.io', role: 'member', password: 'Green9Valley11' });
+    await fill(boss);
+    const r = await boss.post('/api/system/clear-data', { password: PW, everything: true });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.match(r.body.setupCode, /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+    for (const t of ['users', 'sessions', 'tasks', 'expenses', 'employees', 'assets', 'options', 'access_requests']) assert.equal(count(s.db, t), 0, t);
+    // The new audit log starts with the reset itself, by email.
+    assert.deepEqual(s.db.prepare('SELECT action, user_email FROM audit_log').all().map((x) => ({ ...x })), [{ action: 'system.factory_reset', user_email: 'boss@x.io' }]);
+    assert.equal(s.db.prepare("SELECT value FROM settings WHERE key = 'data_id'").get().value, 'abc123');
+    assert.throws(() => s.db.prepare('DELETE FROM audit_log').run(), 'audit log is append-only again');
+    assert.ok(fs.readdirSync(dir).some((f) => f.includes('.before-clear-')));
+    // Signed out; the site asks for setup with a code.
+    assert.equal((await boss.get('/api/tasks')).status, 401);
+    assert.deepEqual((await s.client().get('/api/setup/status')).body, { needsSetup: true, needsCode: true });
+    const fresh = s.client();
+    const ok = await fresh.post('/api/setup', { name: 'Ann Again', email: 'boss@x.io', password: 'Red4Mountain77', setup_code: r.body.setupCode.toUpperCase().replace(/-/g, ' ') });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal((await fresh.get('/api/tasks')).status, 200);
+    assert.deepEqual((await s.client().get('/api/setup/status')).body, { needsSetup: false });
+  } finally { await s.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('NEGATIVE: after "remove everything", setup without the code or with a wrong one is refused; a plain new install needs no code', async () => {
+  const s = server();
+  try {
+    const boss = s.client();
+    await boss.post('/api/setup', { name: 'Ann Admin', email: 'boss@x.io', password: PW });
+    assert.equal((await boss.post('/api/system/clear-data', { password: 'Wrong1Password', everything: true })).status, 400);
+    assert.equal(count(s.db, 'users'), 1);
+    const r = await boss.post('/api/system/clear-data', { password: PW, everything: true });
+    assert.equal(r.status, 200);
+    const stranger = s.client();
+    const none = await stranger.post('/api/setup', { name: 'Eve', email: 'eve@x.io', password: 'Red4Mountain77' });
+    assert.equal(none.status, 403);
+    assert.equal(none.body.field, 'setup_code');
+    assert.equal((await stranger.post('/api/setup', { name: 'Eve', email: 'eve@x.io', password: 'Red4Mountain77', setup_code: 'aaaa-bbbb-cccc' })).status, 403);
+    assert.equal(count(s.db, 'users'), 0);
+    // The code works once only.
+    assert.equal((await s.client().post('/api/setup', { name: 'Ann', email: 'boss@x.io', password: 'Red4Mountain77', setup_code: r.body.setupCode })).status, 201);
+    assert.equal((await s.client().post('/api/setup', { name: 'Eve', email: 'eve@x.io', password: 'Red4Mountain77', setup_code: r.body.setupCode })).status, 409);
+  } finally { await s.close(); }
+  const plain = server();
+  try {
+    assert.deepEqual((await plain.client().get('/api/setup/status')).body, { needsSetup: true });
+    assert.equal((await plain.client().post('/api/setup', { name: 'Ann Admin', email: 'boss@x.io', password: PW })).status, 201);
+  } finally { await plain.close(); }
+});

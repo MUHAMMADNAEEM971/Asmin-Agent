@@ -284,7 +284,20 @@ function startFreshSection() {
       if (!pw.value) { setFieldError(pw, 'Enter your password.'); pw.focus(); return; }
       go.disabled = true;
       try {
-        const r = await post('/system/clear-data', { password: pw.value });
+        const r = await post('/system/clear-data', { password: pw.value, everything: all.checked });
+        if (r.everything) {
+          state.factoryReset = true;
+          // Everyone is signed out now. Show the one-time code for the new first account.
+          m.el.querySelector('.modal-body')?.replaceChildren(
+            h('p', {}, h('b', {}, 'Everything was removed.'), ` A backup was saved on the server first (${r.backup ?? 'backup'}).`),
+            h('p', {}, 'Write down this setup code. You need it to create the first account again:'),
+            h('div', { class: 'share-box', 'data-testid': 'clear-setup-code' }, r.setupCode),
+            h('p', { class: 'muted small' }, 'Without this code nobody can create an account on the empty site.'));
+          m.el.querySelector('.modal-foot')?.replaceChildren(
+            h('button', { class: 'btn btn-outline', type: 'button', onclick: () => navigator.clipboard?.writeText(r.setupCode).then(() => toast('Code copied'), () => {}) }, icon('copy'), 'Copy code'),
+            h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'clear-go-setup', onclick: () => { location.hash = ''; location.reload(); } }, 'Go to setup'));
+          return;
+        }
         m.close();
         toast(`Cleared ${r.removed} records. A backup was saved first. Reloading…`, { type: 'success' });
         setTimeout(() => { location.hash = '#/home'; location.reload(); }, 1500);
@@ -293,11 +306,16 @@ function startFreshSection() {
         if (err.data?.field === 'password') { setFieldError(pw, err.message); pw.focus(); } else toastError(err);
       }
     } }, icon('trash'), 'Delete');
+    const all = h('input', { type: 'checkbox', name: 'everything', 'data-testid': 'clear-everything' });
+    const allNote = h('p', { class: 'muted small', hidden: true }, 'Also removes every account (yours too) and the audit log. Everyone is signed out and the site goes back to "Set up Opsly". You get a one-time setup code to create the first account again.');
+    all.addEventListener('change', () => { allNote.hidden = !all.checked; go.lastChild.textContent = all.checked ? 'Delete everything' : 'Delete'; });
     const m = modal({
       title: 'Clear all company data?', label: 'clear-data',
       body: [
         h('p', {}, 'This deletes every task, expense, employee, asset, office request, supply, bill, vendor, announcement, saved report and bell notification, with their history.'),
         h('p', { class: 'muted small' }, 'Kept: all people accounts and their passwords, settings, your lists, report schedules and the audit log. A full copy of the database, and all uploaded files, are saved on the server first, so this can be undone by restoring that backup.'),
+        h('label', { class: 'check-row' }, all, h('span', {}, h('b', {}, 'Remove everything, including all accounts'), ' (start completely from zero)')),
+        allNote,
         field('Your password', pw),
       ],
       footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), go],
