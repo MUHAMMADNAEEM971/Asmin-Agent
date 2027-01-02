@@ -138,6 +138,65 @@ test.describe('Employees and assets (admin)', () => {
     expect((list.assets ?? list)[0].brand).toBe('hp');
   });
 
+  test('Edit details: change who has the asset (to another person, then back into stock); history records each move', async ({ page }) => {
+    const id = uid();
+    const api = await apiFor(page);
+    const ali = (await api.post('/employees', { name: `Ali ${id}`, department: 'IT' })).body.employee;
+    const bina = (await api.post('/employees', { name: `Bina ${id}`, department: 'IT' })).body.employee;
+    const asset = (await api.post('/assets', { name: `PC ${id}`, category: 'desktop', asset_tag: `MV-${id}`, employee_id: ali.id })).body.asset;
+    await gotoView(page, '/assets');
+    await page.getByTestId('asset-search').fill(id);
+    await page.getByTestId('asset-row').filter({ hasText: `MV-${id}`.toUpperCase() }).click();
+    await expect(page.getByTestId('asset-transfer')).toHaveText('Give to someone else');
+    await page.getByTestId('asset-more').click();
+    await page.getByRole('menuitem', { name: 'Edit details' }).click();
+    const ed = dialog(page, 'asset-editor');
+    await expect(ed.getByLabel('With')).toHaveValue(String(ali.id));
+    await ed.getByLabel('With').selectOption(String(bina.id));
+    await page.getByTestId('asset-editor-save').click();
+    await expect(page.locator('.toast').filter({ hasText: `Now with Bina ${id}` })).toBeVisible();
+    let det = (await api.get(`/assets/${asset.id}`)).body;
+    expect(det.asset).toMatchObject({ status: 'assigned', employee_id: bina.id });
+    expect(det.history.map((x) => x.action)).toContain('transferred');
+    await page.getByTestId('asset-more').click();
+    await page.getByRole('menuitem', { name: 'Edit details' }).click();
+    await dialog(page, 'asset-editor').getByLabel('With').selectOption('');
+    await page.getByTestId('asset-editor-save').click();
+    await expect(page.locator('.toast').filter({ hasText: 'Back in stock' })).toBeVisible();
+    det = (await api.get(`/assets/${asset.id}`)).body;
+    expect(det.asset.status).toBe('available');
+    expect(det.asset.employee_id).toBeNull();
+    expect(det.assignments.every((g) => g.returned_on)).toBe(true);
+  });
+
+  test('NEGATIVE: editing without changing the person makes no handover; an asset under repair has no "With" field', async ({ page }) => {
+    const id = uid();
+    const api = await apiFor(page);
+    const ali = (await api.post('/employees', { name: `Ali ${id}` })).body.employee;
+    const held = (await api.post('/assets', { name: `Laptop ${id}`, category: 'laptop', asset_tag: `KP-${id}`, employee_id: ali.id })).body.asset;
+    const broken = (await api.post('/assets', { name: `Printer ${id}`, category: 'printer', asset_tag: `RP-${id}` })).body.asset;
+    await api.post(`/assets/${broken.id}/maintenance`, { kind: 'repair', description: 'Paper jam' });
+    await gotoView(page, '/assets');
+    await page.getByTestId('asset-search').fill(id);
+    await page.getByTestId('asset-row').filter({ hasText: `KP-${id}`.toUpperCase() }).click();
+    await page.getByTestId('asset-more').click();
+    await page.getByRole('menuitem', { name: 'Edit details' }).click();
+    await dialog(page, 'asset-editor').getByLabel('Model').fill('T14');
+    await page.getByTestId('asset-editor-save').click();
+    await expect(dialog(page, 'asset-editor')).toHaveCount(0);
+    const det = (await api.get(`/assets/${held.id}`)).body;
+    expect(det.asset).toMatchObject({ model: 'T14', employee_id: ali.id });
+    expect(det.assignments).toHaveLength(1);
+    await page.keyboard.press('Escape');
+    expect((await api.get(`/assets/${broken.id}`)).body.asset.status).toBe('repair');
+    await page.getByTestId('asset-status').selectOption('');
+    await page.getByTestId('asset-row').filter({ hasText: `RP-${id}`.toUpperCase() }).click();
+    await page.getByTestId('asset-more').click();
+    await page.getByRole('menuitem', { name: 'Edit details' }).click();
+    await expect(dialog(page, 'asset-editor').getByLabel('Model')).toBeVisible();
+    await expect(dialog(page, 'asset-editor').getByLabel('With')).toHaveCount(0);
+  });
+
   test('reports open and the export gives an Excel file; the page fits the screen', async ({ page }) => {
     await gotoView(page, '/assets');
     await page.getByTestId('asset-reports').click();

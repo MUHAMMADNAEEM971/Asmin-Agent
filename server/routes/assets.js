@@ -300,7 +300,7 @@ export function mountAssets(app, { db, audit, wrap, requireAuth, tx, now }) {
   app.post('/api/assets/:id(\\d+)/assign', ...handlers, wrap((req, res) => {
     const out = tx(db, () => {
       const a = live(req.params.id);
-      if (a.status !== 'available') throw new HttpError(409, { assigned: 'This asset is already with someone. Use Transfer.', repair: 'This asset is under repair.', damaged: 'This asset is marked damaged.', retired: 'This asset is retired.' }[a.status]);
+      if (a.status !== 'available') throw new HttpError(409, { assigned: 'This asset is already with someone. Use "Give to someone else".', repair: 'This asset is under repair.', damaged: 'This asset is marked damaged.', retired: 'This asset is retired.' }[a.status]);
       const e = employee(req.body?.employee_id);
       const on = dayOf(req.body?.assigned_on, 'assigned_on');
       const cond = condOf(req.body?.condition) ?? a.condition;

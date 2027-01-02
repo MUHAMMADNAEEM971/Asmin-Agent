@@ -118,6 +118,13 @@ function editAsset(current, meta, onDone) {
   cat.addEventListener('change', showNext);
   showNext();
   const tagField = labelled('Asset ID', tag); tagField.append(tagHint);
+  // Editing: who has it. Changing it here records a proper handover, transfer or return (history kept).
+  const canMove = current && ['available', 'assigned'].includes(a.status);
+  const people = meta.employees.map((e) => ({ value: e.id, label: `${e.name} (${e.emp_code})` }));
+  if (a.employee_id && !people.some((p) => p.value === a.employee_id)) people.unshift({ value: a.employee_id, label: a.employee_name ?? 'Current holder' });
+  const holder = canMove ? select('employee_id', [{ value: '', label: 'Nobody: in stock' }, ...people], a.employee_id ?? '') : null;
+  const holderField = canMove ? labelled('With', holder) : null;
+  if (holderField) holderField.append(h('div', { class: 'field-hint' }, 'Choose another person to hand it over to them today, or "Nobody" to take it back into stock.'));
   return formDialog({
     title: current ? `Edit ${a.asset_tag}` : 'Add asset', label: 'asset-editor', submitLabel: current ? 'Save' : 'Add asset',
     fields: [
@@ -134,13 +141,28 @@ function editAsset(current, meta, onDone) {
       labelled('Vendor', datalistInput('vendor', a.vendor, meta.vendors, { maxlength: 80 })),
       labelled('Invoice number', input('invoice_no', a.invoice_no, { maxlength: 60 })),
       labelled('Location', datalistInput('location', a.location, meta.locations, { maxlength: 80, placeholder: 'e.g. Head office, 2nd floor' })),
-      current ? null : labelled('Hand over to (optional)', select('employee_id', [{ value: '', label: 'Keep in stock' }, ...meta.employees.map((e) => ({ value: e.id, label: `${e.name} (${e.emp_code})` }))], '')),
+      current ? holderField : labelled('Hand over to (optional)', select('employee_id', [{ value: '', label: 'Keep in stock' }, ...meta.employees.map((e) => ({ value: e.id, label: `${e.name} (${e.emp_code})` }))], '')),
       h('div', { class: 'full' }, labelled('Notes', h('textarea', { class: 'textarea', name: 'notes', rows: 2, maxlength: 2000 }, a.notes ?? ''))),
     ],
     submit: async (v) => {
       const body = { ...v };
       if (!current) body.employee_id = v.employee_id ? Number(v.employee_id) : null;
-      const r = current ? await patch(`/assets/${a.id}`, { ...body, version: a.version }) : await post('/assets', body);
+      else delete body.employee_id;
+      let r = current ? await patch(`/assets/${a.id}`, { ...body, version: a.version }) : await post('/assets', body);
+      const to = canMove && v.employee_id ? Number(v.employee_id) : null;
+      const from = a.status === 'assigned' ? a.employee_id : null;
+      if (canMove && to !== from) {
+        const who = (id) => people.find((p) => p.value === id)?.label ?? 'them';
+        try {
+          if (from && to) r = await post(`/assets/${a.id}/transfer`, { employee_id: to, on: today(), condition: v.condition });
+          else if (to) r = await post(`/assets/${a.id}/assign`, { employee_id: to, assigned_on: today(), condition: v.condition });
+          else r = await post(`/assets/${a.id}/return`, { returned_on: today(), condition: v.condition, status: 'available' });
+          toast(to ? `Saved. Now with ${who(to)}.` : 'Saved. Back in stock.', { type: 'success' });
+        } catch (err) {
+          toast(`Details saved, but it could not be moved: ${err.message}`, { type: 'error' });
+        }
+        return r;
+      }
       toast(current ? 'Saved' : `${r.asset.asset_tag} added`, { type: 'success' });
       return r;
     },
@@ -170,7 +192,7 @@ export async function openAsset(id, onChange) {
     const b = (label, ic, testid, fn, cls = 'btn-outline') => h('button', { class: `btn ${cls}`, type: 'button', 'data-testid': testid, onclick: act(fn) }, icon(ic), label);
     return h('div', { class: 'rec-actions' },
       a.status === 'available' ? b('Hand over', 'user', 'asset-assign', () => assignDialog(a), 'btn-primary') : null,
-      a.status === 'assigned' ? b('Transfer', 'move', 'asset-transfer', () => transferDialog(a)) : null,
+      a.status === 'assigned' ? b('Give to someone else', 'move', 'asset-transfer', () => transferDialog(a)) : null,
       a.status === 'assigned' ? b('Record return', 'undo', 'asset-return', () => returnDialog(a), 'btn-primary') : null,
       ['available', 'damaged'].includes(a.status) ? b('Send for repair', 'settings', 'asset-repair', () => maintenanceDialog(a, 'repair')) : null,
       openJob ? b('Repair finished', 'check', 'asset-repair-done', () => closeDialog(openJob), 'btn-primary') : null,
@@ -232,7 +254,7 @@ export async function openAsset(id, onChange) {
     submit: (v) => post(`/assets/${a.id}/assign`, { ...v, employee_id: Number(v.employee_id) || null }),
   });
   const transferDialog = (a) => formDialog({
-    title: `Transfer ${a.asset_tag}`, label: 'asset-transfer', submitLabel: 'Transfer',
+    title: `Give ${a.asset_tag} to someone else`, label: 'asset-transfer', submitLabel: 'Transfer',
     fields: [labelled('From', input('from', a.employee_name, { disabled: true })), labelled('To', select('employee_id', employeeOptions(meta, a.employee_id), '', { required: true })),
       labelled('Date', input('on', today(), { type: 'date' })), labelled('Condition', select('condition', meta.conditions, a.condition)),
       h('div', { class: 'full' }, labelled('Note', input('note', '', { maxlength: 300 })))],
