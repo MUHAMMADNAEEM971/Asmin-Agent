@@ -216,6 +216,10 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 19: Trash Delete / Cancel (`tasks.spec.js`)
+- ✅ "Delete forever" opens one window naming the task with Delete and Cancel and no text box; Delete removes it and the purge is in the audit log.
+- ⛔ Cancel keeps the task in Trash. (API tests unchanged: a live task cannot be purged; non-admins are refused.)
+
 ### Release 18: change who has an asset from Edit details (`people-assets.spec.js`)
 - ✅ Asset with Ali → Edit details → With: Bina → saved, now with Bina, history says Transferred; → With: Nobody → back in stock, every handover closed. The button reads "Give to someone else".
 - ⛔ Editing other details without changing the person makes no new handover; an asset under repair has no "With" field.

@@ -26,15 +26,14 @@ test.describe('Import every file type', () => {
     await expect(page.getByTestId('import-result')).toContainText('3 tasks imported');
   });
 
-  test('an old Word (.doc) list and a PowerPoint slide become tasks', async ({ page }) => {
-    for (const [name, type, count] of [['list.doc', 'application/msword', 4], ['plan.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 3]]) {
-      await page.goto('/#/home');
+  for (const [name, type, count] of [['list.doc', 'application/msword', 4], ['plan.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 3]]) {
+    test(`${name === 'list.doc' ? 'an old Word (.doc) list' : 'a PowerPoint slide'} becomes ${count} tasks`, async ({ page }) => {
       await gotoView(page, '/import');
       await page.getByTestId('import-file').setInputFiles(file(name, type));
       await page.getByTestId('import-preview').click();
       await expect(page.getByTestId('import-summary')).toContainText(`${count} ready`);
-    }
-  });
+    });
+  }
 
   test('NEGATIVE: a photo and a program file are refused with a clear message', async ({ page }) => {
     await gotoView(page, '/import');

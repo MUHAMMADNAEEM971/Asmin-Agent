@@ -245,21 +245,28 @@ test.describe('Delete and restore (no data loss)', () => {
     expect(back.history.map((h) => h.action)).toEqual(['restored', 'deleted', 'created']);
   });
 
-  test('NEGATIVE: "Delete forever" stays disabled until the exact title is typed', async ({ page }) => {
+  test('"Delete forever" asks once: Cancel keeps the task, Delete removes it (no typing needed)', async ({ page }) => {
     const api = await apiFor(page);
     const t = `Duplicate entry ${uid()}`;
     const task = await createTaskApi(api, { title: t });
     await api.del(`/tasks/${task.id}`);
     await gotoView(page, '/trash');
-    await page.getByTestId('trash-list').locator(`[data-task-id="${task.id}"]`).getByRole('button', { name: 'Delete forever' }).click();
+    const row = page.getByTestId('trash-list').locator(`[data-task-id="${task.id}"]`);
+    await row.getByRole('button', { name: 'Delete forever' }).click();
     const dlg = page.getByRole('dialog');
-    const confirm = dlg.getByRole('button', { name: 'Delete forever' });
-    await expect(confirm).toBeDisabled();
-    await dlg.getByLabel('Type to confirm').fill('Duplicate');
-    await expect(confirm).toBeDisabled();
-    await dlg.getByLabel('Type to confirm').fill(t);
+    await expect(dlg).toContainText(t);
+    await expect(dlg.getByRole('textbox')).toHaveCount(0);
+    // NEGATIVE: Cancel changes nothing.
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(row).toBeVisible();
+    expect((await api.get('/tasks?deleted=1&sort=deleted')).body.some((x) => x.id === task.id)).toBe(true); // still in Trash
+    await row.getByRole('button', { name: 'Delete forever' }).click();
+    const confirm = page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true });
+    await expect(confirm).toBeEnabled();
     await confirm.click();
     await expect(page.locator('.toast').filter({ hasText: 'deleted forever' })).toBeVisible();
+    await expect(row).toHaveCount(0);
     // Audit trail still has the purge record.
     const audit = await api.get('/audit?action=task.purged');
     expect(audit.body.some((e) => e.target === `task:${task.id}`)).toBeTruthy();

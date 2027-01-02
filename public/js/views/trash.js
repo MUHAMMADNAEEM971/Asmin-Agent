@@ -28,8 +28,8 @@ export default {
               class: 'btn btn-sm btn-outline', type: 'button',
               onclick: async () => {
                 const ok = await confirmDialog({
-                  title: 'Delete forever?', danger: true, confirmLabel: 'Delete forever', requireText: t.title,
-                  message: 'This removes the task from the app. A snapshot stays in the audit history, but the task cannot be restored here.',
+                  title: 'Delete forever?', danger: true, confirmLabel: 'Delete', cancelLabel: 'Cancel',
+                  message: `"${t.title}" will be removed from the app and cannot be restored. A record stays in the audit log.`,
                 });
                 if (!ok) return;
                 try {
