@@ -1061,3 +1061,12 @@ button.rec-stat:hover { border-color: var(--brand); }
 .xp-negative { color: var(--accent-text); font-weight: 700; }
 /* Expenses: five tiles (balance now, opening, received, spent, closing) in one row on wide screens. */
 @media (min-width: 1100px) { .xp-tiles:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+/* Two-step sign-in QR: big, crisp squares so a phone camera reads it off a screen. */
+.qr-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; }
+.qr-wrap .qr { width: 260px; height: 260px; max-width: 100%; padding: 8px; image-rendering: pixelated; }
+.qr-wrap .muted { text-align: center; max-width: 280px; margin: 0; }
+.qr-wrap.qr-big .qr { width: min(420px, 80vw); height: min(420px, 80vw); }
+.twofa-scan:has(.qr-big) { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+@media (max-width: 480px) { .qr-wrap [data-testid="twofa-qr-bigger"] { display: none; } }
+.modal.modal-twofa { width: min(720px, calc(100vw - 24px)); }
+@media (max-width: 480px) { .qr-wrap .muted { display: none; } }

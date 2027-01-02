@@ -216,6 +216,10 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 17: two-step sign-in QR (`twofa.spec.js`, `tests/unit/totp.test.js`, `tests/unit/system.test.js`)
+- ✅ QR at least 240 px (fills narrow phones), crisp, ≤ 41 squares, "Show bigger" grows it, and turning on still works afterwards. Screenshot decode: new QR still reads at 35% size with blur (old one did not). Setup accepts a code from a phone clock 1 minute ahead.
+- ⛔ A code 2 minutes off is refused at setup; an oversized QR text is refused; "Show bigger" is hidden on narrow phones.
+
 ### Release 16: monthly opening and closing balances (`finance-extras.spec.js`, `tests/unit/expense-balances.test.js`)
 - ✅ Nov: opening 0, +5,000, −1,000, closing 4,000 → Dec (no entries) 4,000 → 4,000 → Jan opening 4,000. Tiles show the chosen month's opening and closing; a whole year lists its months; clicking a month opens it with the same figures. Excel export has a "Monthly balances" sheet with the same numbers.
 - ⛔ An overspent month shows a minus closing balance, flagged; removed entries and other funds never count; no entries → no table; All time hides the opening/closing tiles; no future months; From after To refused.

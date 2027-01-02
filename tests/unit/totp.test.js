@@ -48,3 +48,19 @@ test('otpauth link and QR image', () => {
   assert.match(qr, /^data:image\/svg\+xml;base64,/);
   assert.match(Buffer.from(qr.split(',')[1], 'base64').toString(), /^<svg/);
 });
+
+test('the QR code is small and crisp enough for a phone to read off a screen', () => {
+  // A long email and a 32-character key: still at most 37×37 squares (it was 49×49).
+  const url = otpauthUrl({ secret: 'A'.repeat(32), email: 'firstname.lastname1234@companyname.com' });
+  assert.doesNotMatch(url, /algorithm|digits|period/, 'defaults are left out to keep the code small');
+  const svg = Buffer.from(qrDataUrl(url).split(',')[1], 'base64').toString();
+  assert.match(svg, /shape-rendering="crispEdges"/);
+  const size = Number(/viewBox="0 0 (\d+)/.exec(svg)[1]);
+  const modules = size / 8 - 8; // 8 px squares, 4-square quiet zone on each side
+  assert.ok(modules <= 41, `${modules} squares`);
+});
+
+test('NEGATIVE: a link with no key or email still makes a valid image; an empty text is refused', () => {
+  assert.match(qrDataUrl(otpauthUrl({ secret: '', email: '' })), /^data:image\/svg\+xml;base64,/);
+  assert.throws(() => qrDataUrl(''.padEnd(5000, 'x')));
+});

@@ -81,6 +81,17 @@ test('"Keep me signed in" carries through the two-step code', async () => {
   } finally { s.close(); }
 });
 
+test('setting up two-step sign-in allows a phone clock up to a minute off; further off is refused', async () => {
+  const s = server();
+  try {
+    const a = s.client();
+    await a.post('/api/setup', { name: 'Ann Admin', email: 'boss@x.io', password: PW });
+    const { secret } = (await a.post('/api/auth/2fa/setup', { password: PW })).body;
+    assert.equal((await a.post('/api/auth/2fa/enable', { code: hotp(secret, stepAt() - 4) })).status, 400, '2 minutes off');
+    assert.equal((await a.post('/api/auth/2fa/enable', { code: hotp(secret, stepAt() + 2) })).status, 200, '1 minute ahead');
+  } finally { s.close(); }
+});
+
 test('version: a build id from the front-end files, changing when a file changes', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opsly-build-'));
   fs.writeFileSync(path.join(dir, 'a.js'), 'one');

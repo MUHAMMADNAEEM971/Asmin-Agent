@@ -83,14 +83,17 @@ export const hashBackupCode = (c) => sha256(`opsly-backup:${normalizeBackupCode(
 
 export function otpauthUrl({ secret, email, issuer = 'Opsly' }) {
   const label = encodeURIComponent(`${issuer}:${email}`);
-  return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
+  // SHA1, 6 digits and 30 seconds are what every authenticator app assumes, so they are left out:
+  // a shorter link makes a QR code with fewer, bigger squares that a phone reads off a screen easily.
+  return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;
 }
 
 /** QR code as an SVG data URL (allowed by the page's img-src 'self' data: policy). */
 export function qrDataUrl(text) {
-  const qr = qrcode(0, 'M');
+  // Low error correction is right for a clean screen and keeps the code small (about 37×37 squares).
+  const qr = qrcode(0, 'L');
   qr.addData(text);
   qr.make();
-  const svg = qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+  const svg = qr.createSvgTag({ cellSize: 8, margin: 4, scalable: true }).replace('<svg ', '<svg shape-rendering="crispEdges" ');
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }

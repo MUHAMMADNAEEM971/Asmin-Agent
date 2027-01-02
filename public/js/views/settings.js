@@ -187,6 +187,7 @@ function turnOn(done) {
     body: setupWizard({ onDone: () => { m.close(); toast('Two-step sign-in is on. Other devices were signed out.', { type: 'success' }); done(); }, onCancel: () => m.close() }),
     footer: [],
   });
+  m.el.classList.add('modal-twofa'); // room for the big QR code next to the steps
 }
 
 function askPassword({ title, label, withCode, confirmLabel, danger, onSubmit }) {

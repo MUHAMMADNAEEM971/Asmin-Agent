@@ -118,7 +118,8 @@ export function mountTwoFactor(app, ctx) {
     const u = getUser(req.user.id);
     if (u.totp_enabled) throw new HttpError(409, 'Two-step sign-in is already on.');
     if (!u.totp_secret) throw new HttpError(400, 'Start the setup first.');
-    const step = verifyTotp(u.totp_secret, req.body?.code);
+    // Setting up: allow a phone clock up to a minute off (sign-in itself stays at ±30 seconds).
+    const step = verifyTotp(u.totp_secret, req.body?.code, { window: 2 });
     if (step === null) throw new HttpError(400, 'That code is not right. Type the 6 digits your app shows now.', { field: 'code' });
     const codes = newBackupCodes();
     tx(db, () => {

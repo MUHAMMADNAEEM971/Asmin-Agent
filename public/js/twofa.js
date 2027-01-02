@@ -147,7 +147,17 @@ export function setupWizard({ onDone, onCancel, forced = false }) {
       },
     },
     h('div', { class: 'twofa-scan' },
-      h('img', { src: qr, alt: 'QR code to add Opsly to your authenticator app', class: 'qr', width: 180, height: 180 }),
+      h('div', { class: 'qr-wrap' },
+        h('img', { src: qr, alt: 'QR code to add Opsly to your authenticator app', class: 'qr', width: 260, height: 260, 'data-testid': 'twofa-qr' }),
+        h('button', {
+          class: 'btn btn-ghost btn-sm', type: 'button', 'data-testid': 'twofa-qr-bigger', 'aria-pressed': 'false',
+          onclick: (e) => {
+            const big = e.currentTarget.closest('.qr-wrap').classList.toggle('qr-big');
+            e.currentTarget.setAttribute('aria-pressed', String(big));
+            e.currentTarget.lastChild.textContent = big ? 'Show smaller' : 'Show bigger';
+          },
+        }, icon('search'), 'Show bigger'),
+        h('p', { class: 'muted small' }, 'Hold the phone 15–30 cm from the screen, with the whole code inside the frame. Turn up screen brightness if it does not catch.')),
       h('div', {},
         h('p', {}, h('b', {}, '1. '), 'Open an authenticator app (Google Authenticator or Microsoft Authenticator), tap ', h('b', {}, '+'), ', choose ', h('b', {}, 'Scan a QR code'), ' and scan this.'),
         h('p', { class: 'muted small', 'data-testid': 'twofa-camera-note' }, "The phone's normal camera or Google Lens can read the code but can't save it: scan from inside the authenticator app."),

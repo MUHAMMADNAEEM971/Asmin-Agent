@@ -204,3 +204,40 @@ test.describe('Two-step setup help', () => {
     await expect(dlg.getByTestId('twofa-clock-tip')).toContainText('Set automatically');
   });
 });
+
+test.describe('Two-step sign-in QR code', () => {
+  test('the QR is big and crisp, grows with "Show bigger", and holds the same key as the typed one', async ({ browser }, info) => {
+    const { user, adminCtx } = await freshUser(browser);
+    await adminCtx.close();
+    const ctx = await browser.newContext({ ...ANON, ...(info.project.use.viewport ? { viewport: info.project.use.viewport } : {}) });
+    const page = await ctx.newPage();
+    await login(page, user.email, user.password);
+    await page.goto('/#/settings');
+    await page.getByTestId('twofa-on').click();
+    const dlg = page.locator('[data-modal="twofa-setup"]');
+    await dlg.getByLabel('Your password').fill(user.password);
+    await dlg.getByRole('button', { name: 'Continue' }).click();
+    const qr = dlg.getByTestId('twofa-qr');
+    await expect(qr).toBeVisible();
+    const small = (await qr.boundingBox()).width;
+    expect(small).toBeGreaterThanOrEqual(Math.min(240, (page.viewportSize().width - 80)));
+    const src = await qr.getAttribute('src');
+    const svg = Buffer.from(src.split(',')[1], 'base64').toString();
+    expect(svg).toContain('crispEdges');
+    const secret = await dlg.getByTestId('twofa-secret').getAttribute('data-secret');
+    expect(Number(/viewBox="0 0 (\d+)/.exec(svg)[1]) / 8 - 8).toBeLessThanOrEqual(41);
+    if (page.viewportSize().width > 480) {
+      await dlg.getByTestId('twofa-qr-bigger').click();
+      await expect(dlg.getByTestId('twofa-qr-bigger')).toHaveAttribute('aria-pressed', 'true');
+      expect((await qr.boundingBox()).width).toBeGreaterThan(small);
+    } else {
+      // Narrow phones: the code already fills the width, and the app offers "Add to authenticator app on this phone".
+      await expect(dlg.getByTestId('twofa-qr-bigger')).toBeHidden();
+    }
+    // Still works after making it bigger.
+    await dlg.locator('input[name="setup-code"]').fill(totp(secret));
+    await dlg.getByTestId('twofa-enable').click();
+    await expect(dlg.getByTestId('backup-codes').locator('li')).toHaveCount(10);
+    await ctx.close();
+  });
+});
