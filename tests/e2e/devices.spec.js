@@ -143,6 +143,8 @@ test('accessibility (axe): task editor and sign-in page', async ({ page, browser
   const task = await createTaskApi(api, { title: `Axe ${uid()}`, checklist: [{ text: 'One' }] });
   await page.goto(`/#/tasks?task=${task.id}`);
   await expect(drawer(page).getByLabel('Task title')).toBeVisible();
+  // The drawer fades in; measure colours only once it is fully shown (mid-fade text looks low-contrast).
+  await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running'));
   let r = await new AxeBuilder({ page }).include('[data-testid="task-drawer"]').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(r.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => v.id)).toEqual([]);
   const anon = await (await browser.newContext(ANON)).newPage();

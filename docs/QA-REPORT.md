@@ -216,6 +216,11 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 20: Start fresh (`tests/unit/clear-data.test.js`, `clear-data.spec.js`)
+- ✅ Super Admin clears tasks, expenses, employees, assets and office data with its history; both accounts still sign in; audit log grows (with `system.data_cleared`); history tables are append-only again afterwards; the `.before-clear-` backup holds the old tasks.
+- ✅ Settings card and window say what goes and what stays; Cancel closes it.
+- ⛔ Empty or wrong password → field error, nothing cleared; a normal admin, a manager and a member get 403 (and don't see the card); signed out → 401.
+
 ### Release 19: Trash Delete / Cancel (`tasks.spec.js`)
 - ✅ "Delete forever" opens one window naming the task with Delete and Cancel and no text box; Delete removes it and the purge is in the audit log.
 - ⛔ Cancel keeps the task in Trash. (API tests unchanged: a live task cannot be purged; non-admins are refused.)

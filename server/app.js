@@ -24,6 +24,7 @@ import { expenseAccess, EXPENSE_ACCESS } from './access.js';
 import { mountPasswordReset } from './routes/passwordReset.js';
 import { mountAccessRequests } from './routes/accessRequests.js';
 import { mountSystem } from './routes/system.js';
+import { mountClearData } from './routes/clearData.js';
 import { mountEmployees } from './routes/employees.js';
 import { mountAssets } from './routes/assets.js';
 import { mountDashboard } from './routes/dashboard.js';
@@ -245,6 +246,7 @@ export function createApp({
   mountTwoFactor(app, authCtx);
   mountPasswordReset(app, { db, audit, wrap, now, mailer, appOrigin, resetRateLimit });
   const { build } = mountSystem(app, { db, audit, wrap, requireAuth, requireRole, publicDir: path.join(__dirname, '..', 'public'), filesDir: attachmentsDir, storageInfo: storageInfo && { ...storageInfo, dbPath: dbPath === ':memory:' ? dbPath : path.resolve(dbPath) } });
+  mountClearData(app, { db, audit, wrap, requireAuth, dbPath, filesDir: attachmentsDir, now });
   const accessRequests = mountAccessRequests(app, { db, audit, wrap, now, mailer, appOrigin, requireAuth, requireRole, requestRateLimit });
 
   app.post('/api/auth/login', rateLimiter({ windowMs: MIN, max: loginRateLimit }), wrap((req, res) => {

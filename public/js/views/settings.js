@@ -62,6 +62,7 @@ export default {
         listsSection(),
         canManage() ? alertsSection() : null,
         isAdmin() ? storageSection() : null,
+        state.me.superAdmin ? startFreshSection() : null,
         h('section', { class: 'card card-pad', style: 'display:grid;gap:12px' }, h('h2', {}, 'Keyboard shortcuts'),
           h('div', {}, h('button', { class: 'btn btn-outline', type: 'button', onclick: showShortcuts }, icon('keyboard'), 'Show shortcuts')))));
   },
@@ -272,6 +273,41 @@ function alertsSection() {
     h('p', { class: 'muted small' }, cfg.canEdit ? `Dates use ${cfg.timezone}.` : 'Only an admin can change these.'));
   get('/alerts/settings').then(draw).catch((err) => sec.replaceChildren(h('h2', {}, 'Bell alerts'), h('p', { class: 'field-error' }, err.message)));
   return sec;
+}
+
+/** Super Admin: clear the company's work data (after trying Opsly with made-up data). Backup first. */
+function startFreshSection() {
+  const open = () => {
+    const pw = h('input', { class: 'input', type: 'password', name: 'password', autocomplete: 'current-password', 'data-testid': 'clear-password' });
+    const go = h('button', { class: 'btn btn-danger', type: 'button', 'data-testid': 'clear-confirm', onclick: async () => {
+      setFieldError(pw, null);
+      if (!pw.value) { setFieldError(pw, 'Enter your password.'); pw.focus(); return; }
+      go.disabled = true;
+      try {
+        const r = await post('/system/clear-data', { password: pw.value });
+        m.close();
+        toast(`Cleared ${r.removed} records. A backup was saved first. Reloading…`, { type: 'success' });
+        setTimeout(() => { location.hash = '#/home'; location.reload(); }, 1500);
+      } catch (err) {
+        go.disabled = false;
+        if (err.data?.field === 'password') { setFieldError(pw, err.message); pw.focus(); } else toastError(err);
+      }
+    } }, icon('trash'), 'Delete');
+    const m = modal({
+      title: 'Clear all company data?', label: 'clear-data',
+      body: [
+        h('p', {}, 'This deletes every task, expense, employee, asset, office request, supply, bill, vendor, announcement, saved report and bell notification, with their history.'),
+        h('p', { class: 'muted small' }, 'Kept: all people accounts and their passwords, settings, your lists, report schedules and the audit log. A full copy of the database, and all uploaded files, are saved on the server first, so this can be undone by restoring that backup.'),
+        field('Your password', pw),
+      ],
+      footer: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => m.close() }, 'Cancel'), go],
+    });
+    setTimeout(() => pw.focus(), 50);
+  };
+  return h('section', { class: 'card card-pad', style: 'display:grid;gap:10px', 'data-testid': 'start-fresh' },
+    h('h2', {}, 'Start fresh'),
+    h('p', { class: 'muted small', style: 'margin:0' }, 'Remove all trial or wrong data and start again: tasks, expenses, employees, assets, office tools and reports. People accounts, settings and the audit log stay. A backup is saved first.'),
+    h('div', {}, h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'start-fresh-open', onclick: open }, icon('trash'), 'Clear company data…')));
 }
 
 function storageSection() {
