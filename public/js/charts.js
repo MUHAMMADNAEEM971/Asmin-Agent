@@ -82,7 +82,8 @@ function groupedSvg({ items, series, xLabel, title, format, tick, caption, W }) 
   const L = Math.max(32, 8 + 7 * Math.max(...[0, 1, 2, 3, 4].map((i) => tick(step * i).length)));
   const plotW = W - L - 8; const plotH = H - B - T;
   const group = plotW / items.length;
-  const bw = Math.max(3, Math.min(22, (group - 10) / 2));
+  const gap = group < 10 ? 0.5 : 2; // many days on a small screen: thinner bars, no overlap
+  const bw = Math.max(1, Math.min(22, group < 10 ? (group - 1.5) / 2 : (group - 10) / 2));
   const y = (v) => T + plotH - (v / max) * plotH;
   const { tip, show, hide } = tooltipHost();
   const wrap = h('div', { class: 'chart-wrap' });
@@ -94,11 +95,11 @@ function groupedSvg({ items, series, xLabel, title, format, tick, caption, W }) 
   }
   const every = Math.ceil(items.length / Math.max(2, Math.floor(W / 80)));
   items.forEach((it, i) => {
-    const gx = L + i * group + (group - (bw * 2 + 2)) / 2;
+    const gx = L + i * group + (group - (bw * 2 + gap)) / 2;
     const [a, b] = series.map((sr) => it[sr.key]);
     svg.append(
       s('path', { d: barPath(gx, y(a), bw, T + plotH - y(a)), class: 'mark-1' }),
-      s('path', { d: barPath(gx + bw + 2, y(b), bw, T + plotH - y(b)), class: 'mark-2' }));
+      s('path', { d: barPath(gx + bw + gap, y(b), bw, T + plotH - y(b)), class: 'mark-2' }));
     // Count from the newest period backwards, so the latest is always labelled and spacing stays even.
     if ((items.length - 1 - i) % every === 0) svg.append(s('text', { x: L + i * group + group / 2, y: H - 8, class: 'tick', 'text-anchor': 'middle' }, xLabel(it)));
     // Hit target: the whole column, taller and wider than the bars.

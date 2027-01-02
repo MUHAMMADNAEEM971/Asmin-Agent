@@ -216,6 +216,12 @@ Why tests are skipped on purpose: API-level security checks run once, on Desktop
 - ✅ Announcements show on Home and stay dismissed after a reload; expired ones drop off.
 - ⛔ Empty request, zero bill amount, wrong month, duplicate vendor or supply, issuing more than in stock, a count with no reason, and paying twice are all refused. Employees can't open others' requests, supplies, vendors or post notices. History and stock movements can't be edited, even in the database.
 
+### Release 22: minimal calendar, daily and custom-date reports (`report-range.test.js`, `reports.spec.js`, `features.spec.js`)
+- ✅ One day counts only that day in the viewer's time zone (a task finished at 02:00 in Karachi counts on that local day); a range gives one bar per day; 30 days is daily, 90 days weekly; the finished list marks late ones; the CSV is named after the dates.
+- ✅ Page: Today names the day and lists what was finished; Yesterday doesn't include today's; custom 7 days gives 7 daily columns and the download uses the dates.
+- ✅ Calendar: each task line has its priority dot, its time in the tooltip, and the year sits in grey; axe passes in light and dark.
+- ⛔ API refuses a missing date, From after To, over a year, a bad time zone, an invalid date. Page refuses From after To and an empty date. Month cells show no times, count badges or busy-day shading.
+
 ### Release 21: Remove everything, including accounts (`clear-data.test.js`, `clear-data.spec.js`)
 - ✅ Full reset empties users, sessions, data, options and the audit log; data id kept; backup saved; audit log starts with `system.factory_reset` and is append-only again; the old session gets 401; setup with the code (any case, spaces instead of dashes) works, then the status says no setup is needed.
 - ✅ Settings window: the tick shows the warning and turns the button into "Delete everything"; after the reset the code stays on screen until "Go to setup". The setup screen shows and sends the code.

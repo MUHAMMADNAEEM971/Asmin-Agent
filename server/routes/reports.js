@@ -20,9 +20,15 @@ const weekStart = (ms) => {
   return d.toISOString().slice(0, 10);
 };
 
-/** Build the report object for the last `days` days. Pure over the DB, so unit tests can call it. */
-export function buildReport(db, { days = 90, today = new Date().toISOString().slice(0, 10), now = Date.now() } = {}) {
-  const since = now - days * DAY;
+/** Build the report object for the last `days` days, or for the days `from`..`to` (the viewer's
+ *  calendar days: `tz` is their getTimezoneOffset() in minutes). Pure over the DB, so unit tests can call it. */
+export function buildReport(db, { days = 90, today = new Date().toISOString().slice(0, 10), now = Date.now(), from = null, to = null, tz = 0 } = {}) {
+  const ranged = Boolean(from && to);
+  const since = ranged ? Date.parse(`${from}T00:00:00Z`) + tz * 60000 : now - days * DAY;
+  const until = ranged ? Date.parse(`${to}T00:00:00Z`) + DAY + tz * 60000 : Infinity;
+  if (ranged) days = Math.round((until - since) / DAY);
+  const inRange = (ms) => ms >= since && ms < until;
+  const localDay = (ms) => new Date(ms - tz * 60000).toISOString().slice(0, 10);
   const tasks = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL').all();
   const users = Object.fromEntries(db.prepare('SELECT id, name, active FROM users').all().map((u) => [u.id, u]));
   const cats = Object.fromEntries(db.prepare("SELECT value, label FROM options WHERE kind = 'category'").all().map((o) => [o.value, o.label]));
@@ -30,8 +36,8 @@ export function buildReport(db, { days = 90, today = new Date().toISOString().sl
 
   const open = tasks.filter((t) => t.status !== 'done');
   const overdue = open.filter((t) => t.due_date && t.due_date < today);
-  const createdIn = tasks.filter((t) => t.created_at >= since);
-  const doneIn = tasks.filter((t) => t.status === 'done' && t.completed_at && t.completed_at >= since);
+  const createdIn = tasks.filter((t) => inRange(t.created_at));
+  const doneIn = tasks.filter((t) => t.status === 'done' && t.completed_at && inRange(t.completed_at));
   const finishHours = doneIn.map((t) => (t.completed_at - t.created_at) / 3600000).filter((h) => h >= 0);
   const withDue = doneIn.filter((t) => t.due_date);
   const onTime = withDue.filter((t) => new Date(t.completed_at).toISOString().slice(0, 10) <= t.due_date);
@@ -61,11 +67,25 @@ export function buildReport(db, { days = 90, today = new Date().toISOString().sl
       .sort((a, b) => b.overdue - a.overdue || b.open - a.open || String(a.name).localeCompare(String(b.name)));
   };
 
-  const approvals = db.prepare('SELECT status, created_at, decided_at FROM approvals WHERE created_at >= ?').all(since);
+  // Day by day for ranges up to about two months (a "daily" view); the weekly chart above otherwise.
+  let daily = null;
+  if (days <= 62) {
+    const start = ranged ? from : localDay(since + DAY);
+    const end = ranged ? to : today;
+    daily = [];
+    for (let d = Date.parse(`${start}T00:00:00Z`); d <= Date.parse(`${end}T00:00:00Z`); d += DAY) daily.push({ day: new Date(d).toISOString().slice(0, 10), created: 0, completed: 0 });
+    const byDay = Object.fromEntries(daily.map((x) => [x.day, x]));
+    for (const t of createdIn) if (byDay[localDay(t.created_at)]) byDay[localDay(t.created_at)].created += 1;
+    for (const t of doneIn) if (byDay[localDay(t.completed_at)]) byDay[localDay(t.completed_at)].completed += 1;
+  }
+  const doneList = [...doneIn].sort((a, b) => b.completed_at - a.completed_at).slice(0, 100)
+    .map((t) => ({ id: t.id, title: t.title, assignee: t.assignee_id ? users[t.assignee_id]?.name ?? null : null, completed_at: t.completed_at, due_date: t.due_date, late: Boolean(t.due_date && localDay(t.completed_at) > t.due_date) }));
+
+  const approvals = db.prepare('SELECT status, created_at, decided_at FROM approvals WHERE created_at >= ? AND created_at < ?').all(since, Number.isFinite(until) ? until : 8.64e15);
   const decided = approvals.filter((a) => a.status === 'approved' || a.status === 'rejected');
 
   return {
-    days, today, generated_at: now,
+    days, today, generated_at: now, from: ranged ? from : localDay(since + DAY), to: ranged ? to : today, ranged,
     summary: {
       created: createdIn.length,
       completed: doneIn.length,
@@ -83,6 +103,8 @@ export function buildReport(db, { days = 90, today = new Date().toISOString().sl
       medianHoursToDecide: round1(median(decided.map((a) => (a.decided_at - a.created_at) / 3600000))),
     },
     weekly: weeks,
+    daily,
+    doneList,
     byPerson: group((t) => t.assignee_id ?? 0, (k) => (k ? users[k]?.name ?? `User ${k}` : 'Unassigned')),
     byCategory: group((t) => t.category, catName),
     byPriority: ['urgent', 'high', 'medium', 'low'].map((p) => ({
@@ -99,16 +121,28 @@ export function mountReports(app, { db, audit, wrap, awrap, requireAuth, require
     return d;
   };
   const todayOf = (q) => (isDate(q.today) ? q.today : new Date().toISOString().slice(0, 10));
+  // A day (from = to) or any range of dates up to a year; otherwise the last `days` days.
+  const periodOf = (q) => {
+    const base = { today: todayOf(q) };
+    if (q.from === undefined && q.to === undefined) return { ...base, days: daysOf(q) };
+    if (!isDate(q.from) || !isDate(q.to)) throw new HttpError(400, 'Choose both dates (From and To).');
+    if (q.from > q.to) throw new HttpError(400, '"From" must be on or before "To".');
+    if ((Date.parse(q.to) - Date.parse(q.from)) / DAY > 366) throw new HttpError(400, 'Choose at most one year.');
+    const tz = Number(q.tz ?? 0);
+    if (!Number.isInteger(tz) || Math.abs(tz) > 840) throw new HttpError(400, 'Unknown time zone.');
+    return { ...base, from: q.from, to: q.to, tz };
+  };
 
   app.get('/api/reports', requireAuth, requireRole('admin', 'manager'), wrap((req, res) => {
-    res.json(buildReport(db, { days: daysOf(req.query), today: todayOf(req.query) }));
+    res.json(buildReport(db, periodOf(req.query)));
   }));
 
   app.get('/api/reports/export', requireAuth, requireRole('admin', 'manager'), awrap(async (req, res) => {
     const format = req.query.format;
     if (!['csv', 'xlsx', 'pdf'].includes(format)) throw new HttpError(400, 'Choose CSV, Excel or PDF.');
-    const r = buildReport(db, { days: daysOf(req.query), today: todayOf(req.query) });
-    const header = ['Section', 'Name', 'Open', 'Overdue', `Done (last ${r.days} days)`, 'Median hours to finish'];
+    const r = buildReport(db, periodOf(req.query));
+    const span = r.ranged ? (r.from === r.to ? r.from : `${r.from} to ${r.to}`) : `last ${r.days} days`;
+    const header = ['Section', 'Name', 'Open', 'Overdue', `Done (${span})`, 'Median hours to finish'];
     const rows = [
       ['Summary', 'Created', r.summary.created, '', '', ''],
       ['Summary', 'Completed', r.summary.completed, '', '', ''],
@@ -118,10 +152,11 @@ export function mountReports(app, { db, audit, wrap, awrap, requireAuth, require
       ...r.byPerson.map((g) => ['Person', g.name, g.open, g.overdue, g.done, g.medianHours]),
       ...r.byCategory.map((g) => ['Category', g.name, g.open, g.overdue, g.done, g.medianHours]),
       ...r.byPriority.map((g) => ['Priority', g.key, g.open, g.overdue, '', g.medianHours]),
-      ...r.weekly.map((x) => ['Week starting', x.week, '', '', x.completed, `created ${x.created}`]),
+      ...(r.daily ? r.daily.map((x) => ['Day', x.day, '', '', x.completed, `created ${x.created}`]) : r.weekly.map((x) => ['Week starting', x.week, '', '', x.completed, `created ${x.created}`])),
+      ...r.doneList.map((t) => ['Finished', t.title, '', t.late ? 'late' : '', new Date(t.completed_at).toISOString().slice(0, 10), t.assignee ?? '']),
     ];
-    const name = `opsly-report-${r.today}-${r.days}d`;
-    audit(req, 'export.report', null, { format, days: r.days });
+    const name = r.ranged ? `opsly-report-${r.from}${r.from === r.to ? '' : `-to-${r.to}`}` : `opsly-report-${r.today}-${r.days}d`;
+    audit(req, 'export.report', null, { format, days: r.days, ...(r.ranged ? { from: r.from, to: r.to } : {}) });
     if (format === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${name}.csv"`);
@@ -131,7 +166,7 @@ export function mountReports(app, { db, audit, wrap, awrap, requireAuth, require
       const cols = header.map((h, i) => ({ h, w: [0.14, 0.3, 0.1, 0.1, 0.16, 0.2][i], align: i >= 2 ? 'right' : 'left' }));
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${name}.pdf"`);
-      return res.send(await tablePdf({ title: `Task report · last ${r.days} days`, subtitle: `to ${r.today}`, sections: [{ columns: cols, rows }] }));
+      return res.send(await tablePdf({ title: `Task report · ${span}`, subtitle: r.ranged ? `made ${r.today}` : `to ${r.today}`, sections: [{ columns: cols, rows }] }));
     }
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${name}.xlsx"`);

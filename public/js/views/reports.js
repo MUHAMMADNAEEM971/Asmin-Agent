@@ -9,7 +9,7 @@ import { toast, toastError, confirmDialog } from '../ui.js';
 import { pageModal, select, input, labelled, formDialog } from '../records.js';
 import { groupedChart, hbarChart } from '../charts.js';
 
-const PERIODS = [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [180, 'Last 6 months'], [365, 'Last 12 months']];
+const PERIODS = [['today', 'Today'], ['yesterday', 'Yesterday'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [180, 'Last 6 months'], [365, 'Last 12 months'], ['custom', 'Custom dates…']];
 const fmtHours = (x) => (x === null || x === undefined ? '—' : x < 1 ? `${Math.round(x * 60)} min` : x < 48 ? `${Math.round(x * 10) / 10} h` : `${Math.round(x / 24 * 10) / 10} days`);
 const fmtWeek = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
@@ -18,6 +18,15 @@ const weeklyChart = (weeks) => groupedChart({
   items: weeks, series: [{ key: 'created', label: 'Created' }, { key: 'completed', label: 'Completed' }],
   xLabel: (w) => fmtWeek(w.week), title: (w) => `Week of ${fmtWeek(w.week)}`, caption: 'Tasks created and completed per week', firstColumn: 'Week starting',
 });
+
+/** Created (slot 1) and completed (slot 2) per day. */
+const dailyChart = (days) => groupedChart({
+  items: days, series: [{ key: 'created', label: 'Created' }, { key: 'completed', label: 'Completed' }],
+  xLabel: (x) => fmtWeek(x.day), title: (x) => new Date(`${x.day}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }),
+  caption: 'Tasks created and completed per day', firstColumn: 'Day',
+});
+const fmtDay = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const addDays = (d, n) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + n); return localDateStr(x); };
 
 function tile(label, value, sub, cls = '') {
   return h('div', { class: `card stat ${cls}`, 'data-testid': `report-${label.toLowerCase().replace(/[^a-z]+/g, '-')}` },
@@ -50,13 +59,42 @@ export default {
 async function analytics(el) {
   el.replaceChildren();
   {
-    let days = store.get('reportDays', 30);
+    let pick = store.get('reportDays', 30);
+    if (!PERIODS.some(([v]) => v === pick)) pick = 30;
+    const saved = store.get('reportRange', null);
     const body = h('div', {});
     const period = h('select', { class: 'select', 'aria-label': 'Report period', 'data-testid': 'report-period' },
-      PERIODS.map(([d, l]) => h('option', { value: d, selected: d === days }, l)));
-    period.addEventListener('change', () => { days = Number(period.value); store.set('reportDays', days); load(); });
+      PERIODS.map(([v, l]) => h('option', { value: v, selected: v === pick }, l)));
+    const fromIn = h('input', { class: 'input', type: 'date', 'aria-label': 'From', 'data-testid': 'report-from', max: localDateStr(), value: saved?.from ?? addDays(localDateStr(), -6) });
+    const toIn = h('input', { class: 'input', type: 'date', 'aria-label': 'To', 'data-testid': 'report-to', max: localDateStr(), value: saved?.to ?? localDateStr() });
+    const rangeErr = h('span', { class: 'field-error', 'data-testid': 'report-range-error', hidden: true });
+    const applyBtn = h('button', { class: 'btn btn-primary', type: 'button', 'data-testid': 'report-apply', onclick: () => {
+      rangeErr.hidden = true;
+      if (!fromIn.value || !toIn.value) { rangeErr.textContent = 'Choose both dates.'; rangeErr.hidden = false; return; }
+      if (fromIn.value > toIn.value) { rangeErr.textContent = '"From" must be on or before "To".'; rangeErr.hidden = false; return; }
+      store.set('reportRange', { from: fromIn.value, to: toIn.value });
+      load();
+    } }, 'Show');
+    const range = h('div', { class: 'report-range', 'data-testid': 'report-range', hidden: pick !== 'custom' },
+      h('label', { class: 'report-range-field' }, h('span', { class: 'muted small' }, 'From'), fromIn),
+      h('label', { class: 'report-range-field' }, h('span', { class: 'muted small' }, 'To'), toIn), applyBtn, rangeErr);
+    // The query for the chosen period: a number of days, one day, or a range of the viewer's dates.
+    const query = () => {
+      const today = localDateStr();
+      const tz = new Date().getTimezoneOffset();
+      if (pick === 'today') return `from=${today}&to=${today}&tz=${tz}&today=${today}`;
+      if (pick === 'yesterday') { const y = addDays(today, -1); return `from=${y}&to=${y}&tz=${tz}&today=${today}`; }
+      if (pick === 'custom') return `from=${fromIn.value}&to=${toIn.value}&tz=${tz}&today=${today}`;
+      return `days=${pick}&today=${today}`;
+    };
+    period.addEventListener('change', () => {
+      pick = /^\d+$/.test(period.value) ? Number(period.value) : period.value;
+      store.set('reportDays', pick);
+      range.hidden = pick !== 'custom';
+      if (pick !== 'custom') load(); else fromIn.focus();
+    });
     const dl = (format) => {
-      const a = h('a', { href: `/api/reports/export?format=${format}&days=${days}&today=${localDateStr()}`, download: '' });
+      const a = h('a', { href: `/api/reports/export?format=${format}&${query()}`, download: '' });
       document.body.append(a); a.click(); a.remove();
       toast(`Downloading report (${{ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' }[format]})…`);
     };
@@ -65,13 +103,16 @@ async function analytics(el) {
         h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'report-csv', onclick: () => dl('csv') }, icon('download'), 'CSV'),
         h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'report-xlsx', onclick: () => dl('xlsx') }, icon('download'), 'Excel'),
         h('button', { class: 'btn btn-outline', type: 'button', 'data-testid': 'report-pdf', onclick: () => dl('pdf') }, icon('download'), 'PDF')),
+      range,
       body);
 
     async function load() {
       body.replaceChildren(loading());
-      const r = await get(`/reports?days=${days}&today=${localDateStr()}`);
+      let r;
+      try { r = await get(`/reports?${query()}`); } catch (err) { body.replaceChildren(h('p', { class: 'field-error' }, err.message)); return; }
       const sm = r.summary;
-      body.replaceChildren();
+      const span = r.ranged ? (r.from === r.to ? fmtDay(r.from) : `${fmtWeek(r.from)} – ${fmtWeek(r.to)}, ${r.to.slice(0, 4)}`) : `Last ${r.days} days`;
+      body.replaceChildren(h('p', { class: 'report-span', 'data-testid': 'report-span' }, span));
       if (!sm.created && !sm.open && !sm.completed) {
         body.append(h('div', { class: 'card' }, emptyState({ iconName: 'chart', title: 'No data yet', text: 'Reports fill in as your team creates and finishes tasks.' })));
         return;
@@ -84,7 +125,10 @@ async function analytics(el) {
           tile('On time', sm.onTimeRate === null ? '—' : `${sm.onTimeRate}%`, sm.onTimeOf ? `of ${sm.onTimeOf} with a due date` : 'no due dates'),
           tile('Past a time limit', String(sm.pastTimeLimit), sm.timeLimitsMetRate === null ? 'open tasks' : `${sm.timeLimitsMetRate}% of limits met`, sm.pastTimeLimit ? 'attention' : ''),
           tile('Approvals waiting', String(sm.approvalsPending), `${sm.approvalsApproved} approved · ${sm.approvalsRejected} rejected`)),
-        h('section', { class: 'card card-pad report-card', 'data-testid': 'chart-weekly' }, h('h2', {}, 'Created vs completed per week'), weeklyChart(r.weekly)),
+        r.daily && r.daily.length > 1
+          ? h('section', { class: 'card card-pad report-card', 'data-testid': 'chart-daily' }, h('h2', {}, 'Created vs completed per day'), dailyChart(r.daily))
+          : r.daily ? null : h('section', { class: 'card card-pad report-card', 'data-testid': 'chart-weekly' }, h('h2', {}, 'Created vs completed per week'), weeklyChart(r.weekly)),
+        doneListCard(r),
         h('div', { class: 'report-grid' },
           h('section', { class: 'card card-pad report-card', 'data-testid': 'chart-person' }, h('h2', {}, 'Overdue by person'),
             hbarChart({ rows: r.byPerson, value: (g) => g.overdue, label: (g) => g.name, caption: 'Overdue open tasks by person', valueName: 'Overdue' })),
@@ -93,10 +137,24 @@ async function analytics(el) {
           h('section', { class: 'card card-pad report-card', 'data-testid': 'chart-finish' }, h('h2', {}, 'Median time to finish by priority'),
             hbarChart({ rows: r.byPriority, value: (g) => g.medianHours ?? 0, label: (g) => PRIORITY_LABEL[g.key], format: fmtHours, caption: 'Median time from created to done, by priority', valueName: 'Median time' })),
           h('section', { class: 'card card-pad report-card', 'data-testid': 'chart-done-person' }, h('h2', {}, 'Completed by person'),
-            hbarChart({ rows: r.byPerson, value: (g) => g.done, label: (g) => g.name, caption: `Tasks completed by person, last ${days} days`, valueName: 'Completed' }))));
+            hbarChart({ rows: r.byPerson, value: (g) => g.done, label: (g) => g.name, caption: `Tasks completed by person, ${span}`, valueName: 'Completed' }))));
     }
     await load();
   }
+}
+
+/** What was finished in the chosen period (newest first, up to 100). */
+function doneListCard(r) {
+  const when = (ms) => new Date(ms).toLocaleString(undefined, r.ranged && r.from === r.to ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return h('section', { class: 'card card-pad report-card', 'data-testid': 'report-done-list' },
+    h('h2', {}, `Finished in this period (${r.summary.completed})`),
+    r.doneList.length
+      ? h('ul', { class: 'report-done' }, r.doneList.map((t) => h('li', {},
+        h('a', { href: `#/tasks?task=${t.id}`, class: 'report-done-title' }, t.title),
+        h('span', { class: 'muted small' }, [t.assignee ?? 'Unassigned', when(t.completed_at)].join(' · ')),
+        t.late ? h('span', { class: 'chip chip-accent' }, 'late') : null)))
+      : h('p', { class: 'muted' }, 'Nothing was finished in this period.'),
+    r.summary.completed > r.doneList.length ? h('p', { class: 'muted small' }, `Showing the latest ${r.doneList.length}. Download the report for all of them.`) : null);
 }
 
 // ---------- automatic reports ----------

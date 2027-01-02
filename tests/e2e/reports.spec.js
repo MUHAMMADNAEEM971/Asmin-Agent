@@ -5,6 +5,42 @@ import { AUTH, ANON, apiFor, createTaskApi, createUser, localDate, login, uid } 
 test.describe('Reports', () => {
   test.use({ storageState: AUTH.admin });
 
+  test('Today, Yesterday and custom dates: the day is named, the finished list and the daily chart show, downloads follow the dates', async ({ page }) => {
+    const api = await apiFor(page);
+    const title = uid('Finished today');
+    const t = await createTaskApi(api, { title });
+    expect((await api.patch(`/tasks/${t.id}`, { status: 'done', version: t.version })).status).toBe(200);
+    await page.goto('/#/reports');
+    await page.getByTestId('report-period').selectOption('today');
+    await expect(page.getByTestId('report-done-list')).toContainText(title);
+    await expect(page.getByTestId('report-span')).toContainText(String(new Date().getDate()));
+    await expect(page.getByTestId('report-range')).toBeHidden();
+    await page.getByTestId('report-period').selectOption('yesterday');
+    await expect(page.getByTestId('report-span')).toBeVisible();
+    await expect(page.getByTestId('report-done-list')).not.toContainText(title);
+    await page.getByTestId('report-period').selectOption('custom');
+    await expect(page.getByTestId('report-range')).toBeVisible();
+    await page.getByTestId('report-from').fill(localDate(-6));
+    await page.getByTestId('report-to').fill(localDate(0));
+    await page.getByTestId('report-apply').click();
+    await expect(page.getByTestId('chart-daily').locator('svg .hit')).toHaveCount(7);
+    await expect(page.getByTestId('report-done-list')).toContainText(title);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('report-csv').click()]);
+    expect(dl.suggestedFilename()).toBe(`opsly-report-${localDate(-6)}-to-${localDate(0)}.csv`);
+  });
+
+  test('NEGATIVE: "From" after "To" is refused on the page, and the chosen dates stay', async ({ page }) => {
+    await page.goto('/#/reports');
+    await page.getByTestId('report-period').selectOption('custom');
+    await page.getByTestId('report-from').fill(localDate(0));
+    await page.getByTestId('report-to').fill(localDate(-3));
+    await page.getByTestId('report-apply').click();
+    await expect(page.getByTestId('report-range-error')).toContainText('on or before');
+    await page.getByTestId('report-from').fill('');
+    await page.getByTestId('report-apply').click();
+    await expect(page.getByTestId('report-range-error')).toContainText('both dates');
+  });
+
   test('shows tiles and charts with a table view, changes period, and downloads CSV and Excel', async ({ page }) => {
     const api = await apiFor(page);
     await createTaskApi(api, { title: uid('Overdue for report'), due_date: localDate(-3), category: 'finance' });
@@ -14,15 +50,17 @@ test.describe('Reports', () => {
     await page.goto('/#/reports');
     await expect(page.getByTestId('report-completed')).toBeVisible();
     expect(Number(await page.getByTestId('report-overdue-now').locator('.num').textContent())).toBeGreaterThan(0);
-    const weekly = page.getByTestId('chart-weekly');
-    await expect(weekly.locator('svg .mark-1').first()).toBeAttached();
-    await expect(weekly.locator('.chart-legend')).toContainText('Completed');
+    // 30 days: day by day.
+    const daily = page.getByTestId('chart-daily');
+    await expect(daily.locator('svg .mark-1').first()).toBeAttached();
+    await expect(daily.locator('.chart-legend')).toContainText('Completed');
     // Every chart has a table view, so colour is never the only way to read it.
     await page.getByTestId('chart-category').getByText('Show as table').click();
     await expect(page.getByTestId('chart-category').locator('table')).toContainText('Finance');
 
     await page.getByTestId('report-period').selectOption('90');
     await expect(page.getByTestId('report-completed')).toBeVisible();
+    await expect(page.getByTestId('chart-weekly').locator('svg .mark-1').first()).toBeAttached();
 
     for (const [btn, ext] of [['report-csv', '.csv'], ['report-xlsx', '.xlsx'], ['report-pdf', '.pdf']]) {
       const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId(btn).click()]);

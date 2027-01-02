@@ -40,6 +40,33 @@ test.describe('Calendar', () => {
     await page.getByRole('button', { name: 'Month', exact: true }).click();
   });
 
+  test('minimal month: each task is a line with a priority dot; the time is in its tooltip; the year is quiet', async ({ page }) => {
+    const api = await apiFor(page);
+    const t = `Minimal ${uid()}`;
+    const task = await createTaskApi(api, { title: t, due_date: localDate(0), due_time: '00:02', priority: 'urgent' });
+    await gotoView(page, '/calendar');
+    await page.getByRole('button', { name: 'Month', exact: true }).click();
+    await expect(page.locator('.cal-title .cal-year')).toHaveText(String(new Date().getFullYear()));
+    const chip = page.locator(`.cal-chip[data-task-id="${task.id}"]`);
+    if (!isMobile(page)) {
+      await expect(chip).toBeVisible();
+      await expect(chip.locator('.cal-dot')).toBeAttached();
+      await expect(chip).toHaveClass(/urgent/);
+    }
+    await expect(chip).toHaveAttribute('title', /12:02|00:02/);
+  });
+
+  test('NEGATIVE: month cells show no times, count badges or busy-day shading', async ({ page }) => {
+    const api = await apiFor(page);
+    const task = await createTaskApi(api, { title: `Quiet ${uid()}`, due_date: localDate(0), due_time: '00:03' });
+    await gotoView(page, '/calendar');
+    await page.getByRole('button', { name: 'Month', exact: true }).click();
+    await expect(page.locator(`.cal-day[data-date="${localDate(0)}"]`)).toBeVisible();
+    await expect(page.locator(`.cal-chip[data-task-id="${task.id}"] b`)).toHaveCount(0);
+    await expect(page.locator('.cal-count')).toHaveCount(0);
+    await expect(page.locator('.cal-day[class*="heat-"]')).toHaveCount(0);
+  });
+
   test('NEGATIVE: tasks without a due date are listed in the "No due date" tray, not on a day', async ({ page }) => {
     const api = await apiFor(page);
     const t = `Undated ${uid()}`;

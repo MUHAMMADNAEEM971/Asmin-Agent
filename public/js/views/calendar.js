@@ -1,5 +1,6 @@
 // Calendar: Month, Week and Agenda views. Drag a task to another day to reschedule it (with Undo),
-// drag an unscheduled task onto a day to plan it. Workload shading shows busy days at a glance.
+// drag an unscheduled task onto a day to plan it. Minimal look: hairline grid, a dot per task for
+// its priority (solid or hollow, not colour alone), and the "No due date" tray only when needed.
 import { h, icon, localDateStr, parseLocalDate, addDays, fmtTime, catLabel, PRIORITY_LABEL, STATUS_LABEL, avatar } from '../dom.js';
 import { get } from '../api.js';
 import { state, store } from '../state.js';
@@ -28,9 +29,9 @@ export default {
     const dayPanel = h('section', { class: 'day-panel' });
     const legend = h('div', { class: 'cal-legend', 'aria-hidden': 'true' },
       h('span', {}, h('i', { class: 'lg urgent' }), 'Urgent'), h('span', {}, h('i', { class: 'lg high' }), 'High'),
-      h('span', {}, h('i', { class: 'lg medium' }), 'Medium'), h('span', {}, h('i', { class: 'lg low' }), 'Low'),
-      h('span', {}, h('i', { class: 'lg heat' }), 'Busy day'));
+      h('span', {}, h('i', { class: 'lg medium' }), 'Medium'), h('span', {}, h('i', { class: 'lg low' }), 'Low'));
 
+    const layout = h('div', { class: 'cal-layout' }, h('div', { class: 'cal-main' }, body, dayPanel), tray);
     const viewSeg = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Calendar view' },
       [['month', 'Month'], ['week', 'Week'], ['agenda', 'Agenda']].map(([v, l]) => h('button', {
         type: 'button', 'aria-pressed': String(prefs.view === v), 'data-view': v,
@@ -48,14 +49,14 @@ export default {
         h('div', {}, h('h1', {}, 'Calendar')),
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.newTask({ due_date: selected }) }, icon('plus'), 'New task')),
       h('div', { class: 'cal-head' },
+        titleEl,
         h('div', { class: 'cal-nav' },
-          prevBtn,
+          viewSeg,
           h('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => { cursor = localDateStr(); selected = cursor; load(); } }, 'Today'),
-          nextBtn,
-          titleEl),
-        viewSeg),
+          prevBtn,
+          nextBtn)),
       h('div', { class: 'cal-filters' }, mineToggle, doneToggle, catSel, icsLink, legend),
-      h('div', { class: 'cal-layout' }, h('div', { class: 'cal-main' }, body, dayPanel), tray));
+      layout);
     body.append(loading());
 
     function range() {
@@ -99,7 +100,7 @@ export default {
       const list = visible(tasks);
       const d = parseLocalDate(cursor);
       if (prefs.view === 'month') {
-        titleEl.textContent = d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+        titleEl.replaceChildren(d.toLocaleDateString(undefined, { month: 'long' }), h('span', { class: 'cal-year' }, String(d.getFullYear())));
         body.replaceChildren(monthView(list));
       } else if (prefs.view === 'week') {
         const { from, to } = range();
@@ -141,12 +142,10 @@ export default {
 
     function chip(t) {
       return dragSource(h('span', {
-        class: `cal-chip ${t.priority}${t.status === 'done' ? ' done' : ''}`, 'data-task-id': t.id, title: `${t.title} · ${PRIORITY_LABEL[t.priority]} · ${STATUS_LABEL[t.status]}`,
+        class: `cal-chip ${t.priority}${t.status === 'done' ? ' done' : ''}`, 'data-task-id': t.id, title: `${t.due_time ? `${fmtTime(t.due_time)} · ` : ''}${t.title} · ${PRIORITY_LABEL[t.priority]} · ${STATUS_LABEL[t.status]}`,
         onclick: (e) => { e.stopPropagation(); ctx.openTask(t.id); },
-      }, t.due_time ? h('b', {}, fmtTime(t.due_time)) : null, t.title), t);
+      }, h('i', { class: 'cal-dot', 'aria-hidden': 'true' }), h('span', { class: 'cal-chip-title' }, t.title)), t);
     }
-
-    function heatClass(n) { return n >= 6 ? 'heat-4' : n >= 4 ? 'heat-3' : n >= 2 ? 'heat-2' : n >= 1 ? 'heat-1' : ''; }
 
     function monthView(list) {
       const { from } = range();
@@ -160,7 +159,7 @@ export default {
         const dayTasks = list.filter((t) => t.due_date === ds).sort(byTime);
         const open = dayTasks.filter((t) => t.status !== 'done').length;
         const overdue = ds < today && open > 0;
-        const cls = ['cal-day', dt.getMonth() !== month && 'other', [0, 6].includes(dt.getDay()) && 'weekend', ds === today && 'today', ds === selected && 'selected', heatClass(open), overdue && 'has-overdue'].filter(Boolean).join(' ');
+        const cls = ['cal-day', dt.getMonth() !== month && 'other', ds === today && 'today', ds === selected && 'selected', overdue && 'has-overdue'].filter(Boolean).join(' ');
         cal.append(dropTarget(h('div', {
           class: cls, role: 'button', tabindex: '0', 'data-date': ds,
           'aria-label': `${dt.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}, ${dayTasks.length} task${dayTasks.length === 1 ? '' : 's'}${overdue ? ', some overdue' : ''}`,
@@ -173,7 +172,7 @@ export default {
           },
           ondblclick: () => ctx.newTask({ due_date: ds }),
         },
-        h('span', { class: 'cal-top' }, h('span', { class: 'cal-num' }, String(dt.getDate())), open ? h('span', { class: 'cal-count' }, String(open)) : null),
+        h('span', { class: 'cal-top' }, h('span', { class: 'cal-num' }, String(dt.getDate())), overdue ? h('span', { class: 'cal-late', title: 'Some tasks are overdue' }) : null),
         dayTasks.slice(0, 3).map(chip),
         dayTasks.length > 3 ? h('span', { class: 'cal-more' }, `+${dayTasks.length - 3} more`) : null,
         dayTasks.length ? h('span', { class: 'cal-dots', 'aria-hidden': 'true' }, dayTasks.slice(0, 4).map((t) => h('span', { class: ['high', 'urgent'].includes(t.priority) ? 'hi' : '' }))) : null), ds));
@@ -192,7 +191,7 @@ export default {
           h('button', { class: 'week-head', type: 'button', onclick: () => { selected = ds; draw(); } },
             h('span', { class: 'muted small' }, dt.toLocaleDateString(undefined, { weekday: 'short' })),
             h('span', { class: 'week-num' }, String(dt.getDate())),
-            h('span', { class: 'chip' }, String(dayTasks.filter((t) => t.status !== 'done').length))),
+            (() => { const n = dayTasks.filter((t) => t.status !== 'done').length; return n ? h('span', { class: 'chip' }, String(n)) : null; })()),
           h('div', { class: 'week-list' }, dayTasks.length ? dayTasks.map((t) => dragSource(h('button', {
             class: `week-card ${t.priority}${t.status === 'done' ? ' done' : ''}`, type: 'button', 'data-task-id': t.id, onclick: () => ctx.openTask(t.id),
           }, h('span', { class: 'wc-time' }, t.due_time ? fmtTime(t.due_time) : 'All day'), h('span', { class: 'wc-title' }, t.title),
@@ -231,6 +230,9 @@ export default {
 
     function drawTray() {
       const list = visible(unscheduled);
+      // Only when there is something to plan: an empty box is just noise.
+      tray.hidden = !list.length;
+      layout.classList.toggle('no-tray', !list.length);
       tray.replaceChildren(
         h('div', { class: 'section-title' }, h('h3', {}, 'No due date'), h('span', { class: 'chip' }, String(list.length))),
         h('p', { class: 'muted small' }, 'Drag a task onto a day to schedule it.'),
